@@ -39,7 +39,11 @@ def build_stt(cfg: AgentConfig):
         return DeepgramSTTService(
             api_key=cfg.api_key("deepgram"),
             settings=DeepgramSTTService.Settings(
-                **_drop_empty(model=model, language=_language(cfg.language))
+                **_drop_empty(
+                    model=model,
+                    language=_language(cfg.language),
+                    keyterm=list(cfg.stt_keyterms) or None,
+                )
             ),
         )
     if cfg.stt_provider == "whisper":

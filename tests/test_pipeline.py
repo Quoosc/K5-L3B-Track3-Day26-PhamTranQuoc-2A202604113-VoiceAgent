@@ -31,6 +31,7 @@ def test_bot_module_imports():
                 "STT_PROVIDER": "deepgram",
                 "DEEPGRAM_API_KEY": "dg-test",
                 "STT_MODEL": "",
+                "STT_KEYTERMS": "Git, commit, , remote",
                 "TTS_PROVIDER": "cartesia",
                 "CARTESIA_API_KEY": "ck-test",
                 "TTS_MODEL": "",
@@ -45,7 +46,10 @@ def test_bot_module_imports():
 def test_service_factory(base_env, overrides, stt_cls, llm_cls, tts_cls):
     cfg = load_config({**base_env, **overrides})
     cfg.validate()
-    assert type(build_stt(cfg)).__name__ == stt_cls
+    stt = build_stt(cfg)
+    assert type(stt).__name__ == stt_cls
+    if stt_cls == "DeepgramSTTService":
+        assert stt._settings.keyterm == ["Git", "commit", "remote"]
     assert type(build_llm(cfg, build_system_prompt(cfg))).__name__ == llm_cls
     assert type(build_tts(cfg)).__name__ == tts_cls
     assert build_vad(cfg) is not None

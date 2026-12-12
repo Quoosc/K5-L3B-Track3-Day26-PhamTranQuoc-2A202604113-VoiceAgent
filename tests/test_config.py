@@ -93,4 +93,5 @@ def test_summary_never_leaks_api_key(base_env):
     cfg = load_config(base_env)
     rendered = repr(cfg) + str(cfg.summary())
     assert base_env["OPENAI_API_KEY"] not in rendered
+    assert cfg.summary()["OPENAI_API_KEY"] == "<đã đặt>"
     assert mask_secret("sk-replace_me") == "<chưa đặt>"

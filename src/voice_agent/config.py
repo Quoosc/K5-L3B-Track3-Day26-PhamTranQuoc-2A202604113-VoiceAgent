@@ -61,6 +61,7 @@ class AgentConfig:
 
     stt_provider: str = "openai"
     stt_model: str = ""
+    stt_keyterms: tuple[str, ...] = ()
 
     tts_provider: str = "openai"
     tts_model: str = ""
@@ -179,6 +180,7 @@ def load_config(env: Mapping[str, str] | None = None) -> AgentConfig:
         llm_max_tokens=_parse(errors, "LLM_MAX_TOKENS", get("LLM_MAX_TOKENS", "300"), int),
         stt_provider=get("STT_PROVIDER", "openai").lower() or "openai",
         stt_model=get("STT_MODEL"),
+        stt_keyterms=tuple(term.strip() for term in get("STT_KEYTERMS").split(",") if term.strip()),
         tts_provider=get("TTS_PROVIDER", "openai").lower() or "openai",
         tts_model=get("TTS_MODEL"),
         tts_voice=get("TTS_VOICE", "marin"),
@@ -198,9 +200,7 @@ def mask_secret(value: str) -> str:
     value = value.strip()
     if value in PLACEHOLDER_KEYS:
         return "<chưa đặt>"
-    if len(value) <= 8:
-        return "****"
-    return f"{value[:4]}…{value[-4:]}"
+    return "<đã đặt>"
 
 
 # ---------------------------------------------------------------------- private

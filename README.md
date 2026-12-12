@@ -12,6 +12,10 @@ Track 3A / 3B · Voice model & agent
 Tài liệu: [Checkpoints](CHECKPOINTS.md) · [Hướng dẫn nộp](SUBMISSION.md) ·
 [Tiêu chí chấm](RUBRIC.md) · [Quy định](RULES.md) · [Thông tin nhóm](TEAM.md)
 
+Bài cá nhân này triển khai **Bạn học Git**, trợ lý tiếng Việt cho người mới dùng Git.
+Xem [cấu hình và cách tái lập](ARCHITECTURE.md#6-tái-lập),
+[kết quả đánh giá](docs/EVALUATION.md) và [báo cáo nộp bài](report/README.md).
+
 ## Mục tiêu
 
 Xây dựng một **voice agent hỏi đáp bằng tiếng Việt** chạy thời gian thực trên trình duyệt:
@@ -117,7 +121,7 @@ voice-agent run
 ```
 
 Mở <http://localhost:7860/client>, bấm **Connect**, cho phép micro và nói thử:
-*"Voice agent là gì?"*, *"Làm sao để giảm độ trễ?"*, *"Giá vàng hôm nay bao nhiêu?"*.
+*"Làm sao xem danh sách nhánh trên máy?"* hoặc *"Ngày mai ở Đà Nẵng có mưa không?"*.
 
 Transcript mỗi phiên được ghi tại `logs/transcript-<session>.jsonl`. Log terminal in
 `TTFB` của STT/LLM/TTS — dùng để điền bảng latency.
@@ -125,7 +129,7 @@ Transcript mỗi phiên được ghi tại `logs/transcript-<session>.jsonl`. Lo
 Lệnh offline hữu ích (không cần mic, không gọi API):
 
 ```bash
-voice-agent ask "độ trễ là gì"     # xem tool search_knowledge trả gì
+voice-agent ask "xem danh sách nhánh cục bộ"
 voice-agent eval                   # retrieval accuracy trên eval/questions.json
 ```
 
