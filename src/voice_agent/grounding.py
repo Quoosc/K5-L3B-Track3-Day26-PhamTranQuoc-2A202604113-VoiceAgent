@@ -20,7 +20,7 @@ from pipecat.services.llm_service import LLMService
 
 from .config import AgentConfig
 from .knowledge import KnowledgeBase, normalize
-from .prompts import CLARIFY_REPLY, NOT_FOUND_REPLY, social_reply
+from .prompts import CLARIFY_REPLY, NOT_FOUND_REPLY, faq_operations, social_reply
 from .tools import (
     log_voice_lookup,
     resolve_voice_lookup,
@@ -31,7 +31,8 @@ from .tools import (
 
 TOPIC_INSTRUCTION = (
     "Phân loại nguyên văn câu hỏi vào một trong những tiêu đề FAQ được phép. "
-    "Xét đúng thao tác và điều kiện kể cả khi STT có từ sai. "
+    "Đây là transcript tiếng Việt. Bỏ qua từ nhận dạng vô nghĩa nếu các cụm còn lại "
+    "xác định được đúng thao tác và điều kiện trong một mục FAQ. "
     "Chọn outside_faq khi FAQ thiếu thao tác, dù cùng chủ đề. "
     "Chọn unclear khi chưa đủ ý để biết thao tác nào."
 )
@@ -80,10 +81,12 @@ class GroundedTurnProcessor(FrameProcessor):
             "required": ["topic"],
             "additionalProperties": False,
         }
+        instruction = f"{TOPIC_INSTRUCTION}\nCụm từ trong FAQ:\n{faq_operations(self._kb)}"
         try:
             reply = await asyncio.wait_for(
                 self._llm.run_inference(
-                    context, max_tokens=512, system_instruction=TOPIC_INSTRUCTION,
+                    context, max_tokens=512,
+                    system_instruction=instruction,
                     response_schema=schema,
                 ),
                 timeout=6,
@@ -110,7 +113,8 @@ class GroundedTurnProcessor(FrameProcessor):
         ):
             question = self._pending_question
             self._pending_question = None
-            if self._can_retry_topic and "did not call a tool" in frame.error:
+            detail = frame.error.lower()
+            if self._can_retry_topic and ("tool call" in detail or "did not call a tool" in detail):
                 self._retry_task = self.create_task(self._retry_topic(question))
             else:
                 await self._speak_routing_error()

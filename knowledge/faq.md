@@ -9,7 +9,7 @@ Trong thư mục dự án, chạy `git init` để tạo kho Git cục bộ. L�
 
 ## Sao chép một kho Git bằng clone?
 
-<!-- aliases: lấy một bản sao repo về máy từ URL | chép nguyên repository về máy | git clone -->
+<!-- aliases: lấy một bản sao repo về máy từ URL | chép nguyên repository về máy | người khác đưa địa chỉ để mình lấy bản sao về máy | git clone -->
 Chạy `git clone <URL>` để sao chép kho từ địa chỉ được cung cấp. Theo mặc định, bản sao đặt tên remote là `origin`.
 
 ## Kiểm tra trạng thái tệp với status?

@@ -128,7 +128,11 @@ async def test_failed_provider_tool_selection_speaks_one_safe_refusal(base_env, 
     assert "chưa xác minh được" in reply.text
 
 
-async def test_groq_tool_failure_retries_only_the_topic(base_env, monkeypatch):
+@pytest.mark.parametrize("error", [
+    "Tool choice is required, but model did not call a tool",
+    "Failed to parse tool call arguments as JSON",
+])
+async def test_groq_tool_failure_retries_only_the_topic(base_env, monkeypatch, error):
     cfg = load_config({
         **base_env,
         "LLM_BASE_URL": "https://api.groq.com/openai/v1",
@@ -143,7 +147,7 @@ async def test_groq_tool_failure_retries_only_the_topic(base_env, monkeypatch):
     question = "Đổi tên nhánh cục bộ thế nào?"
     context = LLMContext(messages=[{"role": "user", "content": question}])
     await router.process_frame(LLMContextFrame(context=context), FrameDirection.DOWNSTREAM)
-    failure = ErrorFrame("Tool choice is required, but model did not call a tool", processor=llm)
+    failure = ErrorFrame(error, processor=llm)
     await router.process_frame(failure, FrameDirection.UPSTREAM)
     await router._retry_task
 

@@ -27,6 +27,7 @@ from pipecat.runner.types import RunnerArguments
 from pipecat.runner.utils import create_transport
 from pipecat.transports.base_transport import BaseTransport, TransportParams
 from pipecat.turns.user_mute.always_user_mute_strategy import AlwaysUserMuteStrategy
+from pipecat.turns.user_start import TranscriptionUserTurnStartStrategy, VADUserTurnStartStrategy
 from pipecat.turns.user_stop.speech_timeout_user_turn_stop_strategy import (
     SpeechTimeoutUserTurnStopStrategy,
 )
@@ -50,7 +51,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments, cfg: A
     logger.info("Session {} | KB {} mục | {}", session_id, len(kb), cfg.summary())
 
     stt = build_stt(cfg)
-    llm = build_llm(cfg, build_system_prompt(cfg))
+    llm = build_llm(cfg, build_system_prompt(cfg, kb))
     tts = build_tts(cfg)
     llm.register_function(SEARCH_KNOWLEDGE, make_knowledge_handler(kb, cfg, voice=True))
 
@@ -58,7 +59,10 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments, cfg: A
     turn_strategies = None
     if cfg.stt_provider == "deepgram":
         turn_strategies = UserTurnStrategies(
-            stop=[SpeechTimeoutUserTurnStopStrategy(user_speech_timeout=0.35)]
+            start=[
+                VADUserTurnStartStrategy(), TranscriptionUserTurnStartStrategy(use_interim=False),
+            ],
+            stop=[SpeechTimeoutUserTurnStopStrategy(user_speech_timeout=0.55)],
         )
     user_aggregator, assistant_aggregator = LLMContextAggregatorPair(
         context,
