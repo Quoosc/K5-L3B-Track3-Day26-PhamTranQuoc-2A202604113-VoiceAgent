@@ -49,7 +49,7 @@ Deepgram nhận dạng tiếng Việt dạng streaming với gợi ý ngắn `Gi
 
 Mỗi lượt có nội dung được tra bằng nguyên văn STT. Bộ tìm kiếm bỏ dấu, tách n-gram và ưu tiên heading cùng cụm từ tương đương trong comment `aliases`. Khi không có ứng viên vượt ngưỡng, chương trình tự phát lời từ chối hoặc hỏi rõ thêm đối với đoạn quá ngắn. Khi có ứng viên, pipeline buộc Groq gọi `search_knowledge` để chọn một tiêu đề hỗ trợ đúng thao tác, hoặc chọn `outside_faq` hay `unclear`. Tool xác minh tiêu đề bằng truy hồi trên nguyên văn STT. Nếu mục được chọn và ứng viên top 1 thuộc cùng một lệnh Git, tool ưu tiên biến thể top 1 theo STT. Lựa chọn ngoài phạm vi vẫn dẫn tới lời từ chối. Piper đọc nội dung của mục FAQ đã xác minh, hoặc lời từ chối hay hỏi lại đã định sẵn. Tầng trước TTS chặn văn bản do LLM tự phát. Chào hỏi, cảm ơn và tạm biệt đơn thuần có câu xã giao riêng.
 
-Lời hướng dẫn chọn mục dùng ví dụ tương đương từ FAQ. Khi Groq GPT-OSS 120B bỏ gọi tool bắt buộc hoặc trả tham số tool sai định dạng, pipeline thử lại một lần bằng yêu cầu không streaming với schema JSON gồm đúng một chủ đề. Bộ kiểm tra và nguồn câu trả lời vẫn dùng cùng FAQ. Thử lại tối đa 6 giây và bị hủy khi chen ngang hoặc khi phiên kết thúc. Lỗi còn lại phát lời báo chưa xác minh được. [Groq Structured Outputs](https://console.groq.com/docs/structured-outputs).
+Lời hướng dẫn chọn mục dùng ví dụ tương đương từ FAQ. Khi Groq GPT-OSS 120B hoặc 20B bỏ gọi tool bắt buộc hoặc trả tham số tool sai định dạng, pipeline thử lại một lần bằng yêu cầu không streaming với schema JSON gồm đúng một chủ đề. Bộ kiểm tra và nguồn câu trả lời vẫn dùng cùng FAQ. Thử lại tối đa 6 giây và bị hủy khi chen ngang hoặc khi phiên kết thúc. Lỗi còn lại phát lời báo chưa xác minh được. [Groq Structured Outputs](https://console.groq.com/docs/structured-outputs).
 
 Mỗi phiên ghi thời điểm, vai trò và nội dung văn bản. Phần trả lời có cờ `interrupted` khi lượt bị cắt. Log chẩn đoán ghi `found`, tiêu đề, điểm, lý do và tuyến xử lý. Tuyến `local` xác nhận đã truy hồi trên máy khi không có ứng viên. `function` xác nhận Groq đã gọi tool, `structured_fallback` ghi kết quả của lượt chọn lại, và `fallback` ghi lỗi chưa xác minh được. Giữ transcript thô, âm thanh và video ngoài Git. Chỉ dùng trích đoạn cần chấm trong tài liệu đánh giá. [Prompt](src/voice_agent/prompts.py), [retrieval](src/voice_agent/knowledge.py), [tool](src/voice_agent/tools.py), [transcript](src/voice_agent/transcript.py).
 
@@ -173,7 +173,7 @@ env = {
     "AGENT_LANGUAGE": "vi",
     "STT_PROVIDER": "deepgram",
     "STT_MODEL": "nova-3",
-    "STT_KEYTERMS": "Git LFS,LFS,GPG,staging,commit,repo",
+    "STT_KEYTERMS": dotenv_values(".env.example", interpolate=False)["STT_KEYTERMS"],
     "LLM_PROVIDER": "openai",
     "LLM_BASE_URL": "https://api.groq.com/openai/v1",
     "LLM_MODEL": "openai/gpt-oss-120b",
@@ -194,6 +194,14 @@ for args in (["check", "--online"], ["run", "--host", "127.0.0.1"]):
 ```
 
 Mở [Pipecat Playground](http://127.0.0.1:7860/client), bấm **Connect**, cho phép mic và đợi lời chào. Nếu nút **Connect** vẫn hiện sau khi khởi tạo thiết bị, bấm lại để thiết lập phiên SmallWebRTC.
+
+### Câu ngắn và lúc dịch vụ chạm hạn mức
+
+Danh sách gợi ý Nova-3 trong `.env.example` bổ sung “Cảm ơn” và “Xin chào”. Khi VAD phát hiện một lượt nói nhưng STT không chốt được chữ, bot xin người dùng nhắc lại bằng ngôn ngữ đã chọn. Pipecat giới hạn một lời nhắc cho các lượt rỗng liên tiếp. Khi có transcript, bot xử lý xã giao hoặc tra FAQ như bình thường.
+
+Ở lượt hỏi kiến thức, bộ xác minh xét phần thao tác được yêu cầu khi người nói nhắc đến một lệnh trước rồi đính chính. Ví dụ “Em biết git diff --staged rồi. Muốn xem phần chưa stage” yêu cầu `git diff`. Khi API trả HTTP 429, bot thông báo dịch vụ đã chạm hạn mức và đề nghị thử lại sau. Log ghi `reason=rate_limit`. Các lượt lỗi dịch vụ được tính riêng khi chấm độ đúng. [Phép thử và transcript](docs/EVALUATION.md#7-kiểm-tra-lại-sau-bàn-giao).
+
+Để thử model dự phòng cùng endpoint và key Groq, đổi giá trị `LLM_MODEL` trong đoạn PowerShell trên thành `openai/gpt-oss-20b`. Cả 120B và 20B đều thử chọn lại chủ đề khi lần gọi tool sai định dạng. Để tách riêng ảnh hưởng của LLM, cấu hình đối chiếu giữ Deepgram và Piper, thay ba giá trị thành `LLM_PROVIDER=llamacpp`, `LLM_MODEL=qwen2.5-3b-instruct`, `LLM_BASE_URL=http://127.0.0.1:8087/v1`, rồi chạy llama-server theo ví dụ dưới với `--port 8087 -c 8192`.
 
 ### Phương án cục bộ
 

@@ -167,11 +167,12 @@ async def test_provider_failure_explains_the_error_once(base_env, monkeypatch, e
     "Tool choice is required, but model did not call a tool",
     "Failed to parse tool call arguments as JSON",
 ])
-async def test_groq_tool_failure_retries_only_the_topic(base_env, monkeypatch, error):
+@pytest.mark.parametrize("model", ["openai/gpt-oss-120b", "openai/gpt-oss-20b"])
+async def test_groq_tool_failure_retries_only_the_topic(base_env, monkeypatch, error, model):
     cfg = load_config({
         **base_env,
         "LLM_BASE_URL": "https://api.groq.com/openai/v1",
-        "LLM_MODEL": "openai/gpt-oss-120b",
+        "LLM_MODEL": model,
     })
     kb = KnowledgeBase.from_file(ROOT / "knowledge" / "faq.md")
     llm = SimpleNamespace(run_inference=AsyncMock(return_value='{"topic": "outside_faq"}'))

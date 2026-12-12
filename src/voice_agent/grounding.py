@@ -50,7 +50,7 @@ class GroundedTurnProcessor(FrameProcessor):
         self._retry_task = None
         self._can_retry_topic = (
             urlsplit(cfg.llm_base_url).hostname == "api.groq.com"
-            and cfg.model_for("llm") == "openai/gpt-oss-120b"
+            and cfg.model_for("llm") in {"openai/gpt-oss-120b", "openai/gpt-oss-20b"}
         )
 
     async def _cancel_retry(self):
