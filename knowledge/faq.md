@@ -29,7 +29,7 @@ Chạy `git diff` để so sánh nội dung tệp đã được Git theo dõi tr
 
 ## Xem khác biệt đã stage trước khi lưu?
 
-<!-- aliases: rà phần đã đưa vào staging trước lúc commit | so phần đã stage với commit hiện tại | git diff staged -->
+<!-- aliases: rà phần đã đưa vào staging trước lúc commit | so phần đã stage với commit hiện tại | xem những thay đổi đã chuẩn bị để lưu | git diff staged -->
 Chạy `git diff --staged` để xem khác biệt giữa staging và commit hiện tại. Đây là cách xem nội dung đã chuẩn bị cho commit tiếp theo.
 
 ## Ghi một commit kèm thông điệp?

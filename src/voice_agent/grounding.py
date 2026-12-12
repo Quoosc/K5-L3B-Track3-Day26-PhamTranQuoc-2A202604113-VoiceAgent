@@ -4,7 +4,7 @@ import asyncio
 import json
 from urllib.parse import urlsplit
 
-from openai import APIError
+from openai import APIError, RateLimitError
 from pipecat.frames.frames import (
     CancelFrame,
     EndFrame,
@@ -20,7 +20,7 @@ from pipecat.services.llm_service import LLMService
 
 from .config import AgentConfig
 from .knowledge import KnowledgeBase, normalize
-from .prompts import CLARIFY_REPLY, NOT_FOUND_REPLY, faq_operations, social_reply
+from .prompts import CLARIFY_REPLY, NOT_FOUND_REPLY, REPEAT_REPLY, faq_operations, social_reply
 from .tools import (
     log_voice_lookup,
     resolve_voice_lookup,
@@ -63,14 +63,21 @@ class GroundedTurnProcessor(FrameProcessor):
         await self._cancel_retry()
         await super().cleanup()
 
-    async def _speak_routing_error(self):
-        log_voice_lookup({"found": False, "reason": "routing_error", "results": []},
+    async def _speak_routing_error(self, *, rate_limited: bool = False):
+        reason = "rate_limit" if rate_limited else "routing_error"
+        log_voice_lookup({"found": False, "reason": reason, "results": []},
                          route="fallback")
         answer = (
             "Mình chưa xác minh được hướng dẫn cho yêu cầu này trong tài liệu."
             if self._cfg.language == "vi"
             else "I couldn't verify instructions for that request in the FAQ."
         )
+        if rate_limited:
+            answer = (
+                "Dịch vụ tra cứu đang chạm hạn mức. Bạn thử lại sau nhé."
+                if self._cfg.language == "vi"
+                else "The lookup service has reached its limit. Please try again later."
+            )
         await self.push_frame(TTSSpeakFrame(answer), FrameDirection.DOWNSTREAM)
 
     async def _retry_topic(self, question: str):
@@ -92,6 +99,9 @@ class GroundedTurnProcessor(FrameProcessor):
                 timeout=6,
             )
             topic = json.loads(reply or "{}")["topic"]
+        except RateLimitError:
+            await self._speak_routing_error(rate_limited=True)
+            return
         except (APIError, TimeoutError, ValueError, TypeError, KeyError):
             await self._speak_routing_error()
             return
@@ -114,7 +124,11 @@ class GroundedTurnProcessor(FrameProcessor):
             question = self._pending_question
             self._pending_question = None
             detail = frame.error.lower()
-            if self._can_retry_topic and ("tool call" in detail or "did not call a tool" in detail):
+            if "429" in detail or "rate limit" in detail or "rate_limit" in detail:
+                await self._speak_routing_error(rate_limited=True)
+            elif self._can_retry_topic and (
+                "tool call" in detail or "did not call a tool" in detail
+            ):
                 self._retry_task = self.create_task(self._retry_topic(question))
             else:
                 await self._speak_routing_error()
@@ -122,6 +136,10 @@ class GroundedTurnProcessor(FrameProcessor):
             await self._cancel_retry()
             messages = frame.context.get_messages()
             last = messages[-1] if messages else {}
+            repeat = REPEAT_REPLY.get(self._cfg.language, REPEAT_REPLY["en"])
+            if last == {"role": "developer", "content": repeat}:
+                await self.push_frame(TTSSpeakFrame(repeat), direction)
+                return
             question = None
             if isinstance(last, dict) and last.get("role") == "user":
                 question = last.get("content")

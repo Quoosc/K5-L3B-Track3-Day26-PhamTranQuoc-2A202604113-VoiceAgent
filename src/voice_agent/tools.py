@@ -12,7 +12,7 @@ from typing import Any
 from loguru import logger
 
 from .config import AgentConfig
-from .knowledge import KnowledgeBase
+from .knowledge import KnowledgeBase, normalize
 from .prompts import CLARIFY_REPLY, NOT_FOUND_REPLY
 
 SEARCH_KNOWLEDGE = "search_knowledge"
@@ -80,9 +80,17 @@ def resolve_voice_lookup(kb: KnowledgeBase, cfg: AgentConfig, question: str, top
     if selected is None:
         return {"found": False, "reason": "invalid_topic", "results": []}
 
-    hits = kb.search(question, top_k=len(kb), min_score=cfg.kb_min_score)
+    # A speaker may mention an earlier command or explicitly exclude an option.
+    # Check evidence for the requested operation in the remaining clause.
+    transcript = normalize(question)
+    focus = transcript
+    clauses = re.split(r"\b(?:gio muon|chi can|nhung muon|muon xem)\b", transcript)
+    if len(clauses) > 1 and clauses[0].strip() and clauses[-1].strip():
+        focus = clauses[-1].strip()
+    focus = re.split(r"\bkhong phai\b", focus, maxsplit=1)[0].strip() or focus
+    hits = kb.search(focus, top_k=len(kb), min_score=cfg.kb_min_score)
     hit = next((hit for hit in hits if hit.entry.question == topic), None)
-    if hits and hits[0] != hit:
+    if hits and hits[0] != hit and (hit is None or focus == transcript):
         selected_command = re.search(r"`(git [a-z-]+)\b", selected.answer)
         best_command = re.search(r"`(git [a-z-]+)\b", hits[0].entry.answer)
         if selected_command and best_command and selected_command[1] == best_command[1]:

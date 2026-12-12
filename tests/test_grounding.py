@@ -68,6 +68,37 @@ def test_transcript_resolves_conflicting_variants_of_the_same_command(base_env):
     assert result["results"][0]["question"] == "Xem khác biệt đã stage trước khi lưu?"
     assert result["reason"] == "same_command_transcript"
 
+
+@pytest.mark.parametrize(("question", "topic"), [
+    ("Em biết git diff --staged rồi. Muốn xem phần chưa stage thì dùng lệnh nào?",
+     "Xem khác biệt của thay đổi chưa stage?"),
+    ("Em không muốn tạo nhánh mới rồi chuyển sang. Nhánh đã tồn tại, "
+     "chỉ cần chuyển sang nhánh đã có sẵn.", "Chuyển sang một nhánh đã có sẵn?"),
+    ("Em đã rà phần đã đưa vào staging trước lúc commit, giờ muốn xem riêng những "
+     "dòng chưa stage thì dùng lệnh gì?", "Xem khác biệt của thay đổi chưa stage?"),
+    ("Ý em không phải tạo nhánh mới. Giờ muốn chuyển sang nhánh đã có sẵn.",
+     "Chuyển sang một nhánh đã có sẵn?"),
+])
+def test_previous_operation_does_not_override_requested_variant(base_env, question, topic):
+    kb = KnowledgeBase.from_file(ROOT / "knowledge" / "faq.md")
+    result = resolve_voice_lookup(kb, load_config(base_env), question, topic)
+    assert result["results"][0]["question"] == topic
+
+
+async def test_empty_turn_speaks_recovery_without_guessing_transcript(base_env, monkeypatch):
+    from voice_agent.prompts import REPEAT_REPLY
+
+    kb = KnowledgeBase.from_file(ROOT / "knowledge" / "faq.md")
+    processor = GroundedTurnProcessor(kb, load_config(base_env))
+    forward = AsyncMock()
+    monkeypatch.setattr(processor, "push_frame", forward)
+    context = LLMContext(messages=[{"role": "developer", "content": REPEAT_REPLY["vi"]}])
+    await processor.process_frame(LLMContextFrame(context=context), FrameDirection.DOWNSTREAM)
+    speech = forward.await_args.args[0]
+    assert isinstance(speech, TTSSpeakFrame)
+    assert speech.text == REPEAT_REPLY["vi"]
+
+
 @pytest.mark.parametrize(("question", "choice"), [
     ("Ngày mai có mưa không?", None),
     ("Chào bạn. Xóa nhánh cũ bằng cách nào?", None),
@@ -108,7 +139,11 @@ async def test_unverified_llm_text_does_not_reach_tts(monkeypatch):
     forward.assert_awaited_once_with(speech, FrameDirection.DOWNSTREAM)
 
 
-async def test_failed_provider_tool_selection_speaks_one_safe_refusal(base_env, monkeypatch):
+@pytest.mark.parametrize(("error", "message"), [
+    ("Tool choice is required", "chưa xác minh được"),
+    ("HTTP 429: rate limit reached", "chạm hạn mức"),
+])
+async def test_provider_failure_explains_the_error_once(base_env, monkeypatch, error, message):
     kb = KnowledgeBase.from_file(ROOT / "knowledge" / "faq.md")
     llm = FrameProcessor()
     router = GroundedTurnProcessor(kb, load_config(base_env), llm)
@@ -117,7 +152,7 @@ async def test_failed_provider_tool_selection_speaks_one_safe_refusal(base_env, 
     context = LLMContext(messages=[{"role": "user", "content": "Đổi tên nhánh cục bộ thế nào?"}])
     await router.process_frame(LLMContextFrame(context=context), FrameDirection.DOWNSTREAM)
     assert context.tool_choice == "required"
-    failure = ErrorFrame("Tool choice is required", processor=llm)
+    failure = ErrorFrame(error, processor=llm)
     await router.process_frame(failure, FrameDirection.UPSTREAM)
     await router.process_frame(failure, FrameDirection.UPSTREAM)
 
@@ -125,7 +160,7 @@ async def test_failed_provider_tool_selection_speaks_one_safe_refusal(base_env, 
         call.args[0] for call in forward.await_args_list if isinstance(call.args[0], TTSSpeakFrame)
     ]
     reply, = replies
-    assert "chưa xác minh được" in reply.text
+    assert message in reply.text
 
 
 @pytest.mark.parametrize("error", [

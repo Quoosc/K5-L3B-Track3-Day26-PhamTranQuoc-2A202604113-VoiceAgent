@@ -23,6 +23,11 @@ CLARIFY_REPLY = {
     "en": "Which operation would you like to perform?",
 }
 
+REPEAT_REPLY = {
+    "vi": "Mình chưa nghe rõ. Bạn nói lại giúp mình nhé.",
+    "en": "I didn't catch that. Could you repeat it?",
+}
+
 
 def social_reply(cfg: AgentConfig, question: str) -> str | None:
     normalized = normalize(question)
