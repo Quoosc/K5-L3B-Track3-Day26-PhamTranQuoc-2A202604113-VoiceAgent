@@ -64,6 +64,25 @@ Chọn **0.6 s và 600 token** cho bản đánh giá cuối và demo. Ở mốc 
 
 Lần chạy đủ 20 câu đầu tiên ở 300 token có một câu từ chối bị cắt. Giữ VAD 0.6 s và nâng giới hạn lên 600 token cho kết quả 4/5 ở lần thử năm câu, trung bình 4.151 s. Phiên 600 token có thời gian chạy chồng với chuẩn bị demo trên máy thử. Chênh lệch thời gian giữa hai phiên còn chịu ảnh hưởng của tải máy và đáp ứng cloud.
 
+### Bài nâng cao C — Đo ở server
+
+`TurnLatencyObserver` lấy mốc `UserStoppedSpeakingFrame` khi Pipecat chốt lượt và
+mốc `BotStartedSpeakingFrame` đầu tiên do transport phát. Observer đọc lần đẩy
+đầu của frame theo hướng downstream, bỏ qua lời chào và xóa mốc đang chờ khi
+người dùng bắt đầu lượt mới hoặc có tín hiệu ngắt. Mốc lấy từ đồng hồ pipeline
+theo nano giây. Nhật ký JSONL lưu hai mốc và hiệu số tính bằng giây theo cùng ID
+phiên. Chỉ số này đo đoạn xử lý sau khi chốt lượt trên server. Phép đo ở bảng
+trên còn tính thời gian từ lúc hết âm thanh đầu vào và độ trễ phát trên WebRTC.
+Các lượt có audio đáp sau khi ngắt vẫn có thể đo được độ trễ lúc bắt đầu phát.
+
+```powershell
+.\.venv\Scripts\voice-agent.exe latency 'logs/transcript-*.jsonl'
+```
+
+Lệnh đọc cả đường dẫn và glob, hợp nhất các đường dẫn trùng, in trung bình
+và p90 theo hạng gần nhất. Kết quả trước/sau và đối chiếu cùng phiên có tại
+[Đánh giá, mục 5](docs/EVALUATION.md#5-bài-nâng-cao-c--đo-latency-tự-động).
+
 ## 5. Xử lý tình huống
 
 | Tình huống | Cơ chế |

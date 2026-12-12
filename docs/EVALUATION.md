@@ -57,3 +57,33 @@ Với 300 token, lần đánh giá trước đạt 12/15 trong phạm vi và 4/5
 2. **Trộn hướng dẫn khi retrieval trả nhiều mục.** Phiên pilot `a5817179` trả đúng `git init` nhưng còn thêm `git add .` và một commit đầu tiên. FAQ khởi tạo chỉ mô tả `git init`. Sau pilot, cấu hình đưa đúng một mục sang Groq và prompt giới hạn các bước vào thao tác được hỏi.
 3. **Câu từ chối bị cắt.** Phiên `3c2cb879` ở cấu hình 300 token có `found=false` cho câu 20, nhưng transcript bot chỉ bắt đầu bằng “Xin” và ký tự định dạng. Token đầu ra gồm cả phần suy luận của Groq. Sau khi tăng lên 600 token, lần chạy đủ bộ ghi được một lời từ chối hoàn chỉnh ở câu 20.
 4. **Câu tra cứu sai sau STT.** Ở phiên `19c60b4a`, câu 6 nhận `found=false` dù chạy riêng `voice-agent ask` với đúng đoạn STT cho điểm 0.65 ở mục diff đã stage. Đối với câu 10, transcript chỉ còn vế nhánh hiện tại và agent chọn `git status`. Có thể thử giữ nguyên câu STT làm truy vấn bổ sung khi lần tra đầu rỗng và kiểm tra lại trên các câu ngoài phạm vi trước khi đưa vào pipeline.
+
+## 5. Bài nâng cao C — Đo latency tự động
+
+Phát lại cùng năm WAV qua Chrome WebRTC với cấu hình chốt 0.6 s và 600 token.
+Phiên trước khi gắn observer là `297ffa63`. Phiên có observer là `e21890bb`.
+Ghép từng bản ghi server với khoảng thời gian phát câu hỏi trên client trong
+phiên mới. Mỗi câu có một cặp mốc hợp lệ.
+
+| Câu | Client trước (s) | Client sau (s) | Observer sau (s) |
+| ---: | ---: | ---: | ---: |
+| 1 | 3.598 | 2.821 | 1.812 |
+| 4 | 3.041 | 3.217 | 2.125 |
+| 8 | 4.532 | 3.367 | 2.359 |
+| 11 | 5.527 | 3.548 | 2.484 |
+| 20 | 4.056 | 3.010 | 1.844 |
+| Trung bình | 4.151 | 3.192 | 2.125 |
+| p90 | 5.527 | 3.548 | 2.484 |
+| Số lượt | 5 | 5 | 5 |
+
+```text
+5 lượt | trung bình 2.125 s | p90 2.484 s
+```
+
+Trước khi gắn observer, transcript chỉ có lượt nói và không có mẫu latency
+ở server. Trong phiên có observer, đo ở client cao hơn trung bình
+1.067 s trên cùng lượt vì bắt đầu sớm hơn khi Pipecat chốt
+lượt và kết thúc sau khi audio qua WebRTC tới trình duyệt. Chênh lệch giữa hai
+phiên ở cột client còn chịu ảnh hưởng của đáp ứng provider và tải máy.
+
+[Observer server](../src/voice_agent/latency.py) · [Kiểm thử mới](../tests/test_latency.py)
