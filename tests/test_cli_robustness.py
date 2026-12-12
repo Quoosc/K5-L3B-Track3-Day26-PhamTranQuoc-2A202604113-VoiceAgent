@@ -5,8 +5,10 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+from argparse import Namespace
 
-from voice_agent.cli import count_todos
+from voice_agent.cli import cmd_run, count_todos
+from voice_agent.config import load_config
 
 from .conftest import ROOT
 
@@ -40,3 +42,16 @@ def test_cli_output_survives_non_utf8_console(tmp_path):
     )
     assert b"UnicodeEncodeError" not in proc.stderr, proc.stderr.decode("utf-8", "replace")
     assert proc.returncode == 0
+
+
+def test_run_uses_utf8_for_pipecat_banner(monkeypatch, base_env):
+    monkeypatch.setenv("PYTHONIOENCODING", "cp1252")
+    monkeypatch.setattr("voice_agent.cli.load_config", lambda: load_config(base_env))
+
+    def start(cmd, *, env):
+        assert cmd[1:3] == ["-m", "voice_agent.bot"]
+        assert env["PYTHONIOENCODING"] == "utf-8"
+        return 0
+
+    monkeypatch.setattr("voice_agent.cli.subprocess.call", start)
+    assert cmd_run(Namespace(host="localhost", port=7860)) == 0

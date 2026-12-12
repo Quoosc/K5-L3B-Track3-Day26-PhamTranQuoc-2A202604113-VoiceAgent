@@ -5,6 +5,7 @@
     # Tiêu đề tuỳ ý (bỏ qua)
 
     ## Câu hỏi 1?
+    <!-- aliases: cách hỏi khác | cách diễn đạt khác -->
     Câu trả lời 1, có thể nhiều dòng.
 
     ## Câu hỏi 2?
@@ -38,6 +39,7 @@ ANSWER_WEIGHT = 0.6
 class Entry:
     question: str
     answer: str
+    aliases: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -76,6 +78,7 @@ def parse_markdown(text: str) -> list[Entry]:
     entries: list[Entry] = []
     question: str | None = None
     body: list[str] = []
+    aliases: list[str] = []
 
     def flush() -> None:
         if question is None:
@@ -83,17 +86,21 @@ def parse_markdown(text: str) -> list[Entry]:
         answer = "\n".join(body).strip()
         if not answer:
             raise KnowledgeBaseError(f"Câu hỏi không có câu trả lời: {question!r}")
-        entries.append(Entry(question=question, answer=answer))
+        entries.append(Entry(question=question, answer=answer, aliases=tuple(aliases)))
 
     for line in text.splitlines():
         if line.startswith("## "):
             flush()
             question = line[3:].strip()
             body = []
+            aliases = []
             if not question:
                 raise KnowledgeBaseError("Có heading '## ' rỗng")
         elif line.startswith("# ") or question is None:
             continue
+        elif line.startswith("<!-- aliases: ") and line.endswith(" -->"):
+            phrases = line.removeprefix("<!-- aliases: ").removesuffix(" -->")
+            aliases.extend(alias.strip() for alias in phrases.split("|") if alias.strip())
         else:
             body.append(line)
     flush()
@@ -105,7 +112,14 @@ class KnowledgeBase:
         if not entries:
             raise KnowledgeBaseError("Knowledge base rỗng: cần ít nhất một mục '## Câu hỏi'")
         self.entries = entries
-        self._index = [(e, ngrams(e.question), ngrams(e.answer)) for e in entries]
+        self._index = [
+            (
+                entry,
+                set().union(*(ngrams(text) for text in (entry.question, *entry.aliases))),
+                ngrams(entry.answer),
+            )
+            for entry in entries
+        ]
         # IDF: n-gram xuất hiện ở ít mục thì quan trọng hơn. N-gram không có trong tài liệu
         # nhận trọng số cao nhất, nên câu hỏi ngoài phạm vi sẽ có điểm thấp.
         df: dict[str, int] = {}
@@ -127,8 +141,8 @@ class KnowledgeBase:
         """Trả về tối đa ``top_k`` mục có điểm >= ``min_score``, điểm giảm dần.
 
         Điểm nằm trong [0, 1]: tổng trọng số IDF của n-gram câu hỏi khớp với mục
-        (khớp ở heading tính nặng hơn khớp ở câu trả lời), chia cho tổng trọng số của
-        mọi n-gram trong câu hỏi. Hoà điểm thì ưu tiên mục có heading cụ thể hơn.
+        (khớp ở heading hoặc cụm từ tìm kiếm tính nặng hơn ở câu trả lời), chia cho
+        tổng trọng số của mọi n-gram trong câu hỏi.
         """
         query_grams = ngrams(query)
         if not query_grams:

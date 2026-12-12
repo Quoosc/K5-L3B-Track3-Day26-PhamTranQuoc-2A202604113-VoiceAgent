@@ -42,6 +42,14 @@ def build_stt(cfg: AgentConfig):
                 **_drop_empty(model=model, language=_language(cfg.language))
             ),
         )
+    if cfg.stt_provider == "whisper":
+        from pipecat.services.whisper.stt import WhisperSTTService
+
+        return WhisperSTTService(
+            device="cpu",
+            compute_type="int8",
+            settings=WhisperSTTService.Settings(model=model, language=_language(cfg.language)),
+        )
     raise ValueError(f"STT provider không hỗ trợ: {cfg.stt_provider}")
 
 
@@ -52,11 +60,12 @@ def build_llm(cfg: AgentConfig, system_instruction: str):
         temperature=cfg.llm_temperature,
         max_tokens=cfg.llm_max_tokens,
     )
-    if cfg.llm_provider == "openai":
+    if cfg.llm_provider in ("openai", "llamacpp"):
         from pipecat.services.openai.llm import OpenAILLMService
 
+        api_key = cfg.api_key("openai") if cfg.llm_provider == "openai" else "local"
         return OpenAILLMService(
-            **_drop_empty(api_key=cfg.api_key("openai"), base_url=cfg.llm_base_url),
+            **_drop_empty(api_key=api_key, base_url=cfg.llm_base_url),
             settings=OpenAILLMService.Settings(**common),
         )
     if cfg.llm_provider == "anthropic":
@@ -93,6 +102,16 @@ def build_tts(cfg: AgentConfig):
             api_key=cfg.api_key("cartesia"),
             settings=CartesiaTTSService.Settings(
                 **_drop_empty(model=model, voice=cfg.tts_voice, language=_language(cfg.language))
+            ),
+        )
+    if cfg.tts_provider == "piper":
+        from pipecat.services.piper.tts import PiperTTSService
+
+        return PiperTTSService(
+            settings=PiperTTSService.Settings(
+                voice=cfg.tts_voice,
+                language=_language(cfg.language),
+                length_scale=1 / cfg.tts_speed,
             ),
         )
     raise ValueError(f"TTS provider không hỗ trợ: {cfg.tts_provider}")

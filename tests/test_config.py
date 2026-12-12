@@ -19,6 +19,26 @@ def test_missing_key_for_selected_provider_is_reported(base_env):
         load_config(env).validate()
 
 
+def test_local_providers_run_without_api_key(base_env):
+    env = {
+        **base_env,
+        "OPENAI_API_KEY": "",
+        "LLM_PROVIDER": "llamacpp",
+        "LLM_BASE_URL": "http://127.0.0.1:8083/v1",
+        "LLM_MODEL": "qwen2.5-3b-instruct",
+        "STT_PROVIDER": "whisper",
+        "TTS_PROVIDER": "piper",
+        "TTS_VOICE": "vi_VN-vais1000-medium",
+    }
+    cfg = load_config(env)
+    cfg.validate()
+    assert cfg.required_providers() == {"llamacpp", "whisper", "piper"}
+    assert cfg.model_for("stt") == "small"
+    assert "OPENAI_API_KEY" not in cfg.summary()
+    with pytest.raises(ConfigError, match="LLM_BASE_URL"):
+        load_config({**env, "LLM_BASE_URL": "https://example.com/v1"}).validate()
+
+
 def test_placeholder_key_counts_as_missing(base_env):
     env = {**base_env, "OPENAI_API_KEY": "sk-replace_me"}
     with pytest.raises(ConfigError, match="OPENAI_API_KEY"):

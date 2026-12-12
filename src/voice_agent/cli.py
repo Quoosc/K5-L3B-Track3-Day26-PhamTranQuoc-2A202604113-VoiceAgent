@@ -43,6 +43,9 @@ def cmd_check(args: argparse.Namespace) -> int:
     if args.online:
         failed = 0
         for provider in sorted(cfg.required_providers()):
+            if provider in ("whisper", "piper"):
+                print(f"- {provider}: mô hình cục bộ được nạp khi client kết nối")
+                continue
             ok, detail = ping_provider(cfg, provider)
             failed += not ok
             print(f"{'✓' if ok else '✗'} {provider}: {detail}")
@@ -58,6 +61,7 @@ def ping_provider(cfg, provider: str) -> tuple[bool, str]:
 
     key = cfg.api_key(provider)
     requests = {
+        "llamacpp": (cfg.llm_base_url.rstrip("/") + "/models", {}),
         "openai": (
             (
                 cfg.llm_base_url.rstrip("/")
@@ -83,7 +87,7 @@ def ping_provider(cfg, provider: str) -> tuple[bool, str]:
     except httpx.HTTPError as exc:
         return False, f"không kết nối được ({exc.__class__.__name__})"
     if status == 200:
-        return True, "key hợp lệ"
+        return True, "endpoint phản hồi" if provider == "llamacpp" else "key hợp lệ"
     if status in (401, 403):
         return False, f"key bị từ chối (HTTP {status})"
     if status == 429:
@@ -126,7 +130,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         return 1
     cmd = [sys.executable, "-m", "voice_agent.bot", "--host", args.host, "--port", str(args.port)]
     print(f"→ Mở trình duyệt: http://localhost:{args.port}/client  (Ctrl+C để dừng)")
-    return subprocess.call(cmd, env=os.environ.copy())
+    return subprocess.call(cmd, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
 
 
 def has_video_link(text: str) -> bool:

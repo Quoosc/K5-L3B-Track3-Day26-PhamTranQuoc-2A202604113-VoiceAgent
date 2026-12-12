@@ -9,12 +9,13 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlsplit
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
-LLM_PROVIDERS = ("openai", "anthropic")
-STT_PROVIDERS = ("openai", "deepgram")
-TTS_PROVIDERS = ("openai", "cartesia")
+LLM_PROVIDERS = ("openai", "anthropic", "llamacpp")
+STT_PROVIDERS = ("openai", "deepgram", "whisper")
+TTS_PROVIDERS = ("openai", "cartesia", "piper")
 
 # Provider -> biến môi trường chứa API key.
 API_KEY_ENV = {
@@ -29,6 +30,7 @@ DEFAULT_MODELS = {
     ("llm", "anthropic"): "",  # để Pipecat chọn mặc định
     ("stt", "openai"): "gpt-4o-transcribe",
     ("stt", "deepgram"): "nova-3",
+    ("stt", "whisper"): "small",
     ("tts", "openai"): "gpt-realtime-2.1-mini",
     ("tts", "cartesia"): "",  # để Pipecat chọn mặc định
 }
@@ -105,6 +107,16 @@ class AgentConfig:
             errors.append(f"KNOWLEDGE_PATH không tồn tại: {self.knowledge_path}")
         if self.tts_provider == "cartesia" and not _looks_like_uuid(self.tts_voice):
             errors.append("TTS_VOICE với cartesia phải là voice id dạng UUID")
+        if self.llm_provider == "llamacpp":
+            try:
+                url = urlsplit(self.llm_base_url)
+                local_url = url.scheme == "http" and url.hostname in ("localhost", "127.0.0.1")
+            except ValueError:
+                local_url = False
+            if not local_url or not self.llm_model:
+                errors.append("llamacpp cần LLM_BASE_URL HTTP cục bộ và LLM_MODEL")
+        if self.tts_provider == "piper" and self.tts_voice.count("-") < 2:
+            errors.append("TTS_VOICE với piper cần mã giọng, ví dụ vi_VN-vais1000-medium")
 
         for provider in sorted(self.required_providers()):
             env_name = API_KEY_ENV.get(provider)
@@ -130,6 +142,7 @@ class AgentConfig:
             **{
                 API_KEY_ENV[p]: mask_secret(self.api_key(p))
                 for p in sorted(self.required_providers())
+                if p in API_KEY_ENV
             },
         }
 

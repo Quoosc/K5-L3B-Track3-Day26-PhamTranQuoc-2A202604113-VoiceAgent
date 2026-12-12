@@ -41,6 +41,15 @@ def test_search_matches_without_diacritics():
     assert 0 < hits[0].score <= 1
 
 
+def test_search_aliases_do_not_leak_into_answer():
+    kb = KnowledgeBase(parse_markdown(
+        "## Chuyển nhánh?\n<!-- aliases: đổi chỗ làm việc | qua nhánh khác -->\nDùng git switch."
+    ))
+    hit, = kb.search("doi cho lam viec", min_score=0.8)
+    assert hit.entry.question == "Chuyển nhánh?"
+    assert hit.entry.answer == "Dùng git switch."
+
+
 def test_out_of_scope_question_not_found(base_env):
     kb = KnowledgeBase(parse_markdown(KB_TEXT))
     cfg = load_config(base_env)
