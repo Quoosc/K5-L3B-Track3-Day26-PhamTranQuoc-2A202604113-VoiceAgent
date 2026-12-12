@@ -1,7 +1,7 @@
 # Đánh giá Bạn học Git
 
 Các mục 2–5 lưu lần đo của bản `59cec68`. [Mục 6](#6-kiểm-chứng-sau-khi-sửa)
-ghi lần kiểm chứng lại trên bộ 20 câu và nhóm câu mới.
+ghi lần kiểm chứng lại trên bộ 20 câu và nhóm câu mới. [Mục 7](#7-kiểm-tra-lại-sau-bàn-giao) ghi các lần phát lại sau commit `235f568`, gồm cả các lượt gặp lỗi dịch vụ.
 
 ## 1. Retrieval offline
 
@@ -252,3 +252,39 @@ Gửi ba WAV cảm ơn từ hai nguồn giọng trực tiếp cho Nova-3 batch �
 Ca đối chiếu xác nhận câu nói có thể nhận dạng, nhưng chưa tách được ảnh
 hưởng của transport và STT streaming. Lời chào khi kết nối và lượt chào
 ở phiên xã giao đã phát được.
+
+## 7. Kiểm tra lại sau bàn giao
+
+Bản `235f568` ghi 15/15 câu trong phạm vi, 5/5 câu ngoài phạm vi và 5/5 câu kiểm chứng riêng ở các phiên mục 6. Phần dưới ghi các lần chạy tiếp theo. Mỗi WAV đưa vào mic ảo của Chrome. Chấm theo lời đáp thực tế trong transcript cùng phiên và thời điểm trình duyệt nhận âm thanh. Với câu trong phạm vi, toàn bộ lời đáp phải khớp đáp án FAQ. Với câu ngoài phạm vi, chỉ tính đúng khi bot phát câu từ chối nội dung. Lỗi dịch vụ, yêu cầu nói lại và timeout đều tính trượt. Mỗi lượt chờ âm đáp đầu tiên tối đa 25 giây.
+
+### Hai lỗi được báo trong bản trước
+
+| WAV | WebRTC trước sửa | Phiên `712b1cff` sau sửa | Từ cuối WAV đến âm đáp |
+| --- | --- | --- | ---: |
+| “Cảm ơn bạn nhé!” | Không chốt transcript, timeout | STT ghi “Cảm ơn bạn nhé.”, bot đáp “Không có gì, bạn cứ hỏi thêm nhé.” | 1.552 s |
+| Hỏi cách xem thay đổi đã chuẩn bị cho lần commit kế tiếp | “qubit kế tiếp”, bot từ chối | STT ghi “trong lần commit kế tiếp”, bot đọc mục `git diff --staged` | 2.809 s |
+| “Xin cảm ơn bạn nhé!” | Không chốt transcript, timeout | Bot nhận đủ câu và đáp lời cảm ơn | 1.573 s |
+
+Phiên trên bổ sung “Cảm ơn” và “Xin chào” vào gợi ý của Nova-3. Ở một lần phát khác (`a3a8a909`), STT còn ghi “trong lần qubit tiếp” nhưng tool vẫn tìm đúng FAQ và bot phát `git diff --staged` sau 2.482 s. Khi dùng gợi ý từ vựng cũ (`0695d7d6`), lượt cảm ơn thiếu transcript đã có lời đáp “Mình chưa nghe rõ. Bạn nói lại giúp mình nhé.” sau 5.943 s.
+
+### Độ lặp lại và giới hạn dịch vụ
+
+Cùng 20 WAV chính và 5 WAV holdout, VAD 0.60 s, chờ STT 0.55 s, Piper tiếng Việt. Các nhóm được chạy trong cùng buổi, có khoảng chồng thời gian giữa các tiến trình. Những lần có lỗi API không dùng để suy ra tác động của riêng gợi ý từ vựng hoặc so sánh tốc độ các model.
+
+| LLM và gợi ý từ vựng | Trong phạm vi | Ngoài phạm vi | Holdout | ID phiên bộ chính, thứ tự câu 1–20 |
+| --- | ---: | ---: | ---: | --- |
+| Groq GPT-OSS 120B, danh sách gốc | 5/15 | 5/5 | 5/5 | `866e2aef`, `646ff7ea`, `dedf3f28`, `77126c23` |
+| Groq GPT-OSS 120B, thêm hai cụm xã giao | 0/15 | 5/5 | 1/5 | `88ecc624`, `14da62f5`, `1090d11c`, `593b5433` |
+| Groq GPT-OSS 120B, thêm cả “git diff” và “stage” | 0/15 | 5/5 | 2/5 | `18986cf0`, `b8a9f0e0`, `01c34fba`, `5d91d6e0` |
+| Qwen2.5 3B cục bộ, hai cụm xã giao | 2/15 | 5/5 | 4/5 | `15860344`, `163c823c`, `a6241aa8`, `b54e1502` |
+| Groq GPT-OSS 20B, hai cụm xã giao | 15/15 | 5/5 | 4/5 | `01cc7661`, `0b325ef9`, `a0245112`, `87c5daac` |
+
+Groq trả HTTP 429 với thông báo đã dùng gần hết hạn mức 200.000 token/ngày của GPT-OSS 120B. Ví dụ ở phiên `646ff7ea`, transcript câu 6 có đủ “đã đưa vào staging trước lúc commit” nhưng API lỗi, bot chỉ nói chưa xác minh được. Phiên `88ecc624` còn có lượt STT không chốt đủ câu. Vì vậy 20/20 ở mục 6 là kết quả đã đo của bản trước, chưa tái lập được trên GPT-OSS 120B trong điều kiện lần kiểm tra này. Bản sửa bổ sung thông báo riêng khi gặp 429 và có test cho trường hợp này.
+
+Với câu đối chứng “Lệnh git diff staged em biết rồi. Giờ muốn xem riêng phần chưa stage”, phiên `0695d7d6` nhận thành “Lệnh LFS say… phần chưa say” và bot từ chối nhầm. Cùng phiên đó, yêu cầu chuyển sang **nhánh đã tồn tại** sau khi nhắc tới tạo nhánh được trả lời đúng bằng `git switch`. Test hồi quy tách riêng hai trường hợp đính chính với transcript rõ.
+
+Qwen2.5 3B dùng llama.cpp trên máy Windows với cùng Deepgram và Piper. Ở bộ chính, 9/20 lượt có âm đáp trong giới hạn 25 giây, trung bình 2.571 s trên 9 lượt đó. 11/20 lượt vượt thời gian chờ. Kết quả này chỉ mô tả cấu hình và máy đã chạy.
+
+Chạy lại phần xác minh FAQ trên transcript đã lưu của mục 6, cung cấp đúng nhãn chủ đề để kiểm tra riêng bước này. Kết quả khớp lời đáp đã ghi ở 20/20 câu chính và 5/5 câu holdout. Đây là phép thử offline có sẵn nhãn, không đo lại STT, quyết định chọn chủ đề của LLM, TTS hay WebRTC. Codex thực hiện các lượt phát lại và đối chiếu số liệu trong mục này.
+
+**Phương án GPT-OSS 20B.** Có âm đáp ở 20/20 lượt bộ chính, trung bình 2.083 s trên các lượt có âm. Phiên phụ `8d11f13a` trả lời được câu cảm ơn, câu hỏi về thay đổi đã chuẩn bị và câu chuyển sang nhánh có sẵn. Câu holdout 24 được STT ghi thành “CGing và Mi hiện tại”, dẫn tới từ chối nhầm.
