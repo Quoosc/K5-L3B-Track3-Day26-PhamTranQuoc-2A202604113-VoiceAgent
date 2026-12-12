@@ -9,9 +9,15 @@ flowchart LR
     Mic["Mic trình duyệt"] --> Transport["SmallWebRTC"]
     Transport --> STT["STT"]
     STT --> Turn["Silero VAD + bộ gom lượt"]
-    Turn --> LLM["LLM"]
-    LLM <-->|search_knowledge| KB["knowledge/faq.md"]
-    LLM --> TTS["TTS"]
+    Turn --> Lookup["Tra FAQ bằng nguyên văn STT"]
+    Lookup -->|Có ứng viên| LLM["LLM chọn chủ đề"]
+    LLM --> Tool["search_knowledge xác minh chủ đề"]
+    LLM -->|Groq GPT-OSS không gọi tool| Retry["Chọn lại chủ đề theo schema JSON"]
+    Retry --> Tool
+    KB["knowledge/faq.md"] --> Lookup
+    KB --> Tool
+    Lookup -->|Xã giao hoặc không có ứng viên| TTS["TTS"]
+    Tool -->|Văn bản được phép phát| TTS
     TTS --> Out["SmallWebRTC → loa"]
     Turn -.-> Log["logs/transcript-*.jsonl"]
     Out --> Assistant["Bộ gom phản hồi"]
@@ -31,21 +37,25 @@ Nguồn đối chiếu từng nhóm FAQ
 
 | Thành phần | Provider và model | Tham số chung |
 | --- | --- | --- |
-| STT | Deepgram Nova-3 streaming | Tiếng Việt, gợi ý thuật ngữ Git bằng `STT_KEYTERMS` |
-| LLM | Groq `openai/gpt-oss-120b` qua adapter OpenAI | Temperature 0, cấu hình chốt tối đa 600 token |
+| STT | Deepgram Nova-3 streaming | Tiếng Việt, `endpointing=False`, chốt STT theo tín hiệu VAD của Pipecat |
+| LLM | Groq `openai/gpt-oss-120b` qua adapter OpenAI | Temperature 0, tối đa 300 token cho lần gọi tool |
 | TTS | Piper, giọng Việt `vi_VN-vais1000-medium` | Speed 1.0 |
-| VAD | Silero và chiến lược chốt lượt mặc định của Pipecat | Dừng sau 0.6 s, confidence 0.7, cho ngắt lời |
+| VAD | Silero và `SpeechTimeoutUserTurnStopStrategy` cho Deepgram | Confidence 0.7, đợi người nói tiếp thêm 0.55 s sau VAD stop, cho ngắt lời |
 | Knowledge base | FAQ Git 15 mục, tra unigram và bigram có trọng số IDF | Top 1, ngưỡng 0.2 |
 
-Deepgram nhận dạng tiếng Việt dạng streaming. Gợi ý STT gồm từ chuyên ngành như Git, staging và commit. Groq xử lý yêu cầu gọi tool và tạo câu trả lời. Danh sách model của API trên tài khoản dùng để đo có `openai/gpt-oss-120b`. Piper phát tiếng Việt từ máy thử. [Deepgram Keyterm Prompting](https://developers.deepgram.com/docs/keyterm), [Groq Tool Use](https://console.groq.com/docs/tool-use/overview), [Piper TTS](https://reference-server.pipecat.ai/en/stable/api/pipecat.services.piper.tts.html).
+Deepgram nhận dạng tiếng Việt dạng streaming với gợi ý ngắn `Git LFS,LFS,GPG,staging,commit,repo`. Khi Silero báo dừng, Pipecat yêu cầu Deepgram chốt transcript. Bộ gom dùng khoảng chờ để nhận đoạn cuối và gộp phần nói tiếp. VAD phát hiện người dùng bắt đầu nói, còn transcript cuối có thể mở lượt khi VAD bỏ sót giọng nhỏ. Transcript tạm không mở lượt. Groq chỉ chọn mục FAQ, ngoài phạm vi hoặc cần hỏi lại. Piper đọc đầu ra đã được xác minh trên máy thử. [Deepgram Endpointing](https://developers.deepgram.com/docs/endpointing/), [Deepgram Keyterm Prompting](https://developers.deepgram.com/docs/keyterm), [Groq Tool Use](https://console.groq.com/docs/tool-use/local-tool-calling), [Piper TTS](https://reference-server.pipecat.ai/en/stable/api/pipecat.services.piper.tts.html).
 
 ## 3. Grounding và quyền riêng tư
 
-Prompt yêu cầu gọi `search_knowledge` trước câu hỏi kiến thức, giới hạn lời đáp vào nội dung tool cung cấp và từ chối nếu mục tìm thấy thiếu chi tiết được hỏi. Câu mơ hồ được hướng dẫn hỏi lại ngắn gọn. Bộ tìm kiếm bỏ dấu, tách n-gram, ưu tiên heading và cụm từ tương đương ghi trong comment `aliases`. Tool trả nội dung và tiêu đề FAQ, còn alias chỉ dùng lập chỉ mục.
+Mỗi lượt có nội dung được tra bằng nguyên văn STT. Bộ tìm kiếm bỏ dấu, tách n-gram và ưu tiên heading cùng cụm từ tương đương trong comment `aliases`. Khi không có ứng viên vượt ngưỡng, chương trình tự phát lời từ chối hoặc hỏi rõ thêm đối với đoạn quá ngắn. Khi có ứng viên, pipeline buộc Groq gọi `search_knowledge` để chọn một tiêu đề hỗ trợ đúng thao tác, hoặc chọn `outside_faq` hay `unclear`. Tool xác minh tiêu đề bằng truy hồi trên nguyên văn STT. Nếu mục được chọn và ứng viên top 1 thuộc cùng một lệnh Git, tool ưu tiên biến thể top 1 theo STT. Lựa chọn ngoài phạm vi vẫn dẫn tới lời từ chối. Piper đọc nội dung của mục FAQ đã xác minh, hoặc lời từ chối hay hỏi lại đã định sẵn. Tầng trước TTS chặn văn bản do LLM tự phát. Chào hỏi, cảm ơn và tạm biệt đơn thuần có câu xã giao riêng.
 
-Mỗi phiên ghi thời điểm, vai trò và nội dung văn bản. Phần trả lời có cờ `interrupted` khi lượt bị cắt. Log chẩn đoán tool ghi heading, điểm và `found`. Giữ transcript thô, âm thanh và video ngoài Git. Chỉ dùng trích đoạn cần chấm trong tài liệu đánh giá. [Prompt](src/voice_agent/prompts.py), [retrieval](src/voice_agent/knowledge.py), [tool](src/voice_agent/tools.py), [transcript](src/voice_agent/transcript.py).
+Lời hướng dẫn chọn mục dùng ví dụ tương đương từ FAQ. Khi Groq GPT-OSS 120B bỏ gọi tool bắt buộc hoặc trả tham số tool sai định dạng, pipeline thử lại một lần bằng yêu cầu không streaming với schema JSON gồm đúng một chủ đề. Bộ kiểm tra và nguồn câu trả lời vẫn dùng cùng FAQ. Thử lại tối đa 6 giây và bị hủy khi chen ngang hoặc khi phiên kết thúc. Lỗi còn lại phát lời báo chưa xác minh được. [Groq Structured Outputs](https://console.groq.com/docs/structured-outputs).
+
+Mỗi phiên ghi thời điểm, vai trò và nội dung văn bản. Phần trả lời có cờ `interrupted` khi lượt bị cắt. Log chẩn đoán ghi `found`, tiêu đề, điểm, lý do và tuyến xử lý. Tuyến `local` xác nhận đã truy hồi trên máy khi không có ứng viên. `function` xác nhận Groq đã gọi tool, `structured_fallback` ghi kết quả của lượt chọn lại, và `fallback` ghi lỗi chưa xác minh được. Giữ transcript thô, âm thanh và video ngoài Git. Chỉ dùng trích đoạn cần chấm trong tài liệu đánh giá. [Prompt](src/voice_agent/prompts.py), [retrieval](src/voice_agent/knowledge.py), [tool](src/voice_agent/tools.py), [transcript](src/voice_agent/transcript.py).
 
 ## 4. Thí nghiệm tuning
+
+### Mốc trước khi sửa hội thoại
 
 Baseline starter dùng OpenAI dừng ở kiểm tra khóa. Phiên cục bộ `6274abd3` kết nối WebRTC và thu được transcript, nhưng đường đáp Qwen chậm và có lượt bị hủy. Bốn cấu hình so sánh tính từ baseline **cloud** với cùng Deepgram, Groq, Piper, FAQ, prompt và phần cứng. Mỗi cấu hình khởi động agent riêng và dùng cùng năm đoạn WAV của câu 1, 4, 8, 11, 20. Câu 11 có khoảng ngập ngừng 0.56 s giữa hai vế.
 
@@ -60,9 +70,51 @@ Nguồn nói là Piper tiếng Việt phát qua Web Audio vào track mic ảo c�
 
 Tính trung bình bằng năm lượt có audio đáp ở mỗi hàng. Lượt không có audio sẽ mang kết quả sai và bị loại khỏi trung bình latency. Câu trong phạm vi đạt khi có lời đáp đúng thao tác FAQ dù STT sai vài từ. Câu 4 ở 0.2 s được tính đúng nội dung dù bot đáp hai lần. Đếm một lần cắt hoặc tách trên mỗi câu phát nếu transcript bị cụt vế hoặc phát sinh nhiều lượt user. Đây là dấu hiệu ở cấp hội thoại. Lỗi nhận sai từ đơn được ghi riêng.
 
-Chọn **0.6 s và 600 token** cho bản đánh giá cuối và demo. Ở mốc 300 token, 0.6 s có trung bình thấp nhất và giữ câu ngập ngừng 11 thành một lượt. Cấu hình 0.2 s đúng thêm một câu nhưng tách câu 4 và 11 thành nhiều lượt. Cấu hình 1.0 s giữ trọn mạch câu trong mẫu nhưng chậm hơn 0.445 s so với 0.6 s ở cùng giới hạn 300 token, đồng thời vẫn nghe sai từ ở câu 1 và 4.
+Ở bản `59cec68`, cấu hình **0.6 s và 600 token** được chọn để đánh giá và quay demo. Ở mốc 300 token, 0.6 s có trung bình thấp nhất và giữ câu ngập ngừng 11 thành một lượt. Cấu hình 0.2 s đúng thêm một câu nhưng tách câu 4 và 11 thành nhiều lượt. Cấu hình 1.0 s giữ trọn mạch câu trong mẫu nhưng chậm hơn 0.445 s so với 0.6 s ở cùng giới hạn 300 token, đồng thời vẫn nghe sai từ ở câu 1 và 4.
 
 Lần chạy đủ 20 câu đầu tiên ở 300 token có một câu từ chối bị cắt. Giữ VAD 0.6 s và nâng giới hạn lên 600 token cho kết quả 4/5 ở lần thử năm câu, trung bình 4.151 s. Phiên 600 token có thời gian chạy chồng với chuẩn bị demo trên máy thử. Chênh lệch thời gian giữa hai phiên còn chịu ảnh hưởng của tải máy và đáp ứng cloud.
+
+### Tuning ở lần sửa đầu
+
+Ba phiên dùng lại năm WAV của câu 1, 6, 10, 11 và 16. Deepgram Nova-3, Groq
+`openai/gpt-oss-120b` ở 300 token, Piper, keyterm, ngưỡng FAQ và khoảng đợi
+sau VAD stop 0.35 s giống nhau. Tham số thay đổi giữa các phiên là `VAD_STOP_SECS`.
+
+| Phiên | VAD (s) | Câu 1 (s) | Câu 6 (s) | Câu 10 (s) | Câu 11 (s) | Câu 16 (s) | TB (s) | Cắt hoặc tách | Đúng |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `eab6e982` | 0.35 | 2.080 | 1.773 | 1.690 | −1.203 | 1.075 | 1.654 (4 lượt) | 1 | 4/5 |
+| `4a6e19d1` | 0.60 | 2.400 | 2.159 | 2.032 | 2.133 | 1.407 | 2.026 (5 lượt) | 0 | 5/5 |
+| `c1c90d96` | 0.90 | 2.359 | 2.303 | 2.279 | 3.626 | 1.644 | 2.442 (5 lượt) | 0 | 5/5 |
+
+Ở 0.35 s, câu 11 tách thành hai lượt STT và bot phát âm thanh khi WAV vẫn
+đang chạy. Số âm được giữ trong bảng và bỏ khỏi trung bình vì lượt đáp bắt đầu
+trước mốc cuối câu. Ở 0.60 s, câu 10 thiếu từ cuối “cách nào” nhưng giữ được
+cả thao tác liệt kê lẫn xác định nhánh hiện tại, nên không tính mất vế.
+
+Chọn **VAD 0.60 s, 300 token** cho lần phát lại đầu. Mốc này giữ được câu ngập ngừng, cùng đạt
+5/5 với 0.90 s và có độ trễ trung bình thấp hơn 0.416 s trong mẫu. Nội dung
+đọc bằng Piper giờ lấy từ FAQ hoặc lời từ chối định sẵn. Ngân sách 300 token
+dùng để chọn chủ đề. Bảng cũ đo trước khi sửa và dùng nhóm câu khác.
+
+### Tuning trên bản cuối
+
+Mỗi phiên phát cùng năm WAV gốc của câu 2, 3, 4, 11 và 16. Nhóm này
+kiểm tra ba lỗi của lần phát lại đầu, câu ngập ngừng và một câu ngoài phạm vi.
+Giữ khoảng chờ sau VAD stop 0.55 s, Deepgram Nova-3, GPT-OSS 120B qua Groq
+ở 300 token, Piper và ngưỡng truy hồi 0.20. Chỉ đổi `VAD_STOP_SECS`.
+
+| Phiên | VAD (s) | Câu 2 (s) | Câu 3 (s) | Câu 4 (s) | Câu 11 (s) | Câu 16 (s) | TB (s) | Cắt hoặc tách | Đúng |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `45fa6250` | 0.35 | 2.868 | 2.345 | 2.097 | 1.916 | 1.361 | 2.117 | 0 | 5/5 |
+| `24ef66fc` | 0.60 | 2.546 | 2.459 | 2.448 | 3.437 | 1.628 | 2.504 | 0 | 5/5 |
+| `c9bc53ec` | 0.90 | 3.635 | 2.733 | 2.519 | 2.944 | 2.018 | 2.770 | 0 | 5/5 |
+
+Thử riêng một bản sao của WAV câu 11 với khoảng ngập ngừng tăng từ 0.56 s
+lên 0.85 s. Phiên 0.35 s `0dc6383b` tách thành hai lượt STT. Phiên 0.60 s
+`b42b543b` giữ hai vế trong một lượt và trả lời đúng. Chọn **VAD 0.60 s
+và 300 token** vì giữ được câu có khoảng ngập ngừng dài hơn và nhanh hơn
+0.266 s so với 0.90 s trong bảng. Ca thử riêng xét số lượt STT, ngoài
+mẫu số năm câu và phép đo latency chính.
 
 ### Bài nâng cao C — Đo ở server
 
@@ -80,16 +132,17 @@ Các lượt có audio đáp sau khi ngắt vẫn có thể đo được độ t
 ```
 
 Lệnh đọc cả đường dẫn và glob, hợp nhất các đường dẫn trùng, in trung bình
-và p90 theo hạng gần nhất. Kết quả trước/sau và đối chiếu cùng phiên có tại
+và p90 theo hạng gần nhất. Kết quả đo trước/sau khi gắn observer ở
 [Đánh giá, mục 5](docs/EVALUATION.md#5-bài-nâng-cao-c--đo-latency-tự-động).
+Số đo trên bản nộp ở [Đối chiếu observer trên bản cuối](docs/EVALUATION.md#đối-chiếu-observer-trên-bản-cuối).
 
 ## 5. Xử lý tình huống
 
 | Tình huống | Cơ chế |
 | --- | --- |
-| Ngoài tài liệu | Prompt yêu cầu từ chối khi tool không tìm thấy nội dung hỗ trợ. |
-| Câu mơ hồ hoặc STT nghe sai | Trong phiên `84557b6e`, câu 1 mất phần hỏi và bot hỏi lại. Câu 4 bị nhận sai từ “file” và bot từ chối. |
-| Ngắt lời | Phiên demo `50f246e2` nhận câu hỏi danh sách nhánh trong lúc đang phát đáp án về commit, dừng phản hồi cũ rồi trả lời bằng `git branch`. Khi tắt `ALLOW_INTERRUPTIONS`, Pipecat mute lượt người dùng trong lúc bot nói. |
+| Ngoài tài liệu | Lượt không có ứng viên hoặc không có mục hướng dẫn đúng thao tác nhận lời từ chối. |
+| Câu mơ hồ hoặc STT nghe sai | Agent hỏi rõ khi câu quá ngắn hoặc bước chọn chủ đề trả `unclear`. Xem các lần phát lại WAV gốc ở [đánh giá, mục 6](docs/EVALUATION.md#6-kiểm-chứng-sau-khi-sửa). |
+| Ngắt lời | Phiên demo `7a0b440d` nhận câu hỏi danh sách nhánh trong lúc đang phát đáp án về commit, dừng phản hồi cũ rồi trả lời bằng `git branch`. Khi tắt `ALLOW_INTERRUPTIONS`, Pipecat mute lượt người dùng trong lúc bot nói. |
 | Provider không sẵn sàng | `check --online` phát hiện baseline thiếu khóa. Bản cloud xác thực được Deepgram và Groq. Khi phiên cục bộ không đáp kịp, tác vụ LLM bị hủy khi bắt đầu lượt mới. Log Pipecat ghi lỗi và chỉ số xử lý. |
 | Người dùng im lặng | Agent chờ lượt nói mới. Pipeline không thiết lập lời nhắc riêng khi im lặng. |
 
@@ -120,12 +173,12 @@ env = {
     "AGENT_LANGUAGE": "vi",
     "STT_PROVIDER": "deepgram",
     "STT_MODEL": "nova-3",
-    "STT_KEYTERMS": "Git,repo,commit,staging,stage,origin,remote,upstream,rebase,Git LFS,GPG",
+    "STT_KEYTERMS": "Git LFS,LFS,GPG,staging,commit,repo",
     "LLM_PROVIDER": "openai",
     "LLM_BASE_URL": "https://api.groq.com/openai/v1",
     "LLM_MODEL": "openai/gpt-oss-120b",
     "LLM_TEMPERATURE": "0",
-    "LLM_MAX_TOKENS": "600",
+    "LLM_MAX_TOKENS": "300",
     "TTS_PROVIDER": "piper",
     "TTS_MODEL": "",
     "TTS_VOICE": "vi_VN-vais1000-medium",

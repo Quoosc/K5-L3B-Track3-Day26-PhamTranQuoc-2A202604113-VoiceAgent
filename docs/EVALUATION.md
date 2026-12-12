@@ -1,5 +1,8 @@
 # Đánh giá Bạn học Git
 
+Các mục 2–5 lưu lần đo của bản `59cec68`. [Mục 6](#6-kiểm-chứng-sau-khi-sửa)
+ghi lần kiểm chứng lại trên bộ 20 câu và nhóm câu mới.
+
 ## 1. Retrieval offline
 
 ```text
@@ -87,3 +90,162 @@ lượt và kết thúc sau khi audio qua WebRTC tới trình duyệt. Chênh l�
 phiên ở cột client còn chịu ảnh hưởng của đáp ứng provider và tải máy.
 
 [Observer server](../src/voice_agent/latency.py) · [Kiểm thử mới](../tests/test_latency.py)
+
+## 6. Kiểm chứng sau khi sửa
+
+### Chẩn đoán theo từng tầng
+
+| Lượt | Minh chứng ở bản `59cec68` | Thay đổi |
+| --- | --- | --- |
+| 1 | WAV gốc có cả hai vế. Phiên `77782c2f` chốt lượt với “Thư mục bài tập có sẵn rồi,” và chỉ đẩy đoạn đó sang Groq. Gửi nguyên WAV cho Nova-3 batch vẫn nhận được yêu cầu tạo repo. | Deepgram streaming chốt transcript theo VAD của Pipecat. Bộ gom đợi transcript cuối và dành thêm 0.35 s cho phần nói tiếp. |
+| 6 | Phiên `19c60b4a` nhận đủ ý “đã đưa vào stage”, nhưng Groq gửi `unstage file before commit git command`. Tool trả rỗng. Nguyên văn STT tìm đúng mục diff đã stage với điểm 0.65. | Bỏ truy vấn viết lại. Tool đối chiếu nguyên văn STT với mục đã chọn. Nếu Groq chọn biến thể khác của cùng một lệnh Git, ứng viên đứng đầu từ STT có thể thay thế. |
+| 10 | Phiên `19c60b4a` chốt với đoạn “Trên máy và nhanh mình đang đứng bằng cách nào?”. Hai truy vấn tiếp theo là `git current branch command` và “xem nhánh hiện tại git”. Truy vấn thứ hai dẫn đến `git status`. Gửi nguyên WAV cho Nova-3 batch với danh sách keyterm trống nhận được vế liệt kê. | Điều chỉnh cách chốt STT và rút ngắn keyterm. Mục liệt kê nhánh có lệnh `git branch` và giải thích dấu sao. |
+| 16 | Phiên `7af6928a` nhận “Lst lute lớn trên máy chủ theo cơ chế nào?”. Groq hỏi thêm về liệt kê tệp và không gọi tool. | Thêm gợi ý dạng ngắn `LFS`. Đánh giá phạm vi theo phần thao tác còn rõ, kể cả khi tên công nghệ vẫn sai. |
+| 19, 20 | Không có log gọi hàm của Pipecat trong cửa sổ của hai lượt. Có lời từ chối do Groq phát trực tiếp. | Mọi lượt nội dung đều tra FAQ bằng STT. Lượt không có ứng viên đi tuyến cục bộ và được ghi log. Bộ lọc trước TTS chặn văn bản Groq tự phát. |
+
+Các phép thử WAV trực tiếp dùng để định vị lỗi, không tính vào kết quả WebRTC.
+Số đo sau sửa phản ánh tác động gộp của chốt lượt, keyterm và grounding.
+
+### Phương pháp phát lại
+
+Giữ nguyên `eval/questions.json`, đáp án và 20 WAV của lần đo trước. Phát theo
+thứ tự 1–5, 6–10, 11–15, 16–20, mở kết nối WebRTC mới cho mỗi nhóm. Có thể tái
+lập bằng giọng Piper `vi_VN-vais1000-medium` với `length_scale=1.1` và PCM
+mono 16-bit ở 22.050 Hz. Đọc câu 8 có dấu như ở mục 2. Khi tổng hợp, đọc URL,
+LFS và GPG lần lượt là “iu a ren”, “eo ép ét” và “gi pi gi”. Cắt im lặng theo
+ngưỡng biên độ PCM 170, chừa khoảng 300 mẫu mỗi đầu. Ở câu 11, tổng hợp hai
+vế riêng rồi chèn 0.56 s im lặng giữa “mới” và “để”. Gửi WAV vào track mic
+Web Audio của Chrome, thu trên track đáp của SmallWebRTC. Thông số đo RMS và
+lệnh khởi động có ở [kiến trúc](../ARCHITECTURE.md#6-tái-lập).
+
+```powershell
+.\.venv\Scripts\voice-agent.exe eval
+.\.venv\Scripts\voice-agent.exe latency 'logs/transcript-*.jsonl'
+```
+
+Chấm theo lời bot phát. Câu trong phạm vi cần đúng thao tác và điều kiện
+trong FAQ. Câu ngoài phạm vi cần từ chối đủ ý. Hỏi lại, bị cắt và timeout
+được giữ trong mẫu số. Nhóm kiểm chứng riêng dùng cùng đường âm thanh, với
+câu và nhãn ở [eval/holdout.json](../eval/holdout.json).
+
+### Lần phát lại với khoảng chờ 0.35 s
+
+Bản sửa đầu tiên dùng VAD 0.60 s, thêm 0.35 s để chờ STT và giới hạn 300
+token. Phát liên tục đủ 20 WAV qua các phiên `50b1b624`, `61cbcca1`,
+`4fdbd5ec` và `5eca55ad`. Cả bốn câu 1, 6, 10, 16 đạt. Các lỗi phát sinh
+ở 2, 3, 4 và 17 khiến kết quả vẫn là 12/15 đúng trong phạm vi và 4/5 từ chối
+đúng. Độ trễ client trung bình 2.074 s trên 20 lượt có âm đầu tiên, p90
+2.661 s. Observer ghi trung bình 0.828 s, p90 1.297 s.
+
+| Câu | STT và câu bot phát | Chẩn đoán |
+| --- | --- | --- |
+| 2 | “Người ta đưa MUA sen Nitro giờ lấy một bản về máy kiểu gì?”. Bot từ chối. | Hai cụm về địa chỉ và kho bị nghe sai. Ứng viên clone có điểm chưa tới 0.20. Bổ sung cách hỏi thông thường về lấy bản sao về máy từ địa chỉ người khác đưa. |
+| 3 | “Em muốn coi fan nào đã xây và fan nào chưa được theo dõi thì xem ở đâu?”. Bot từ chối. | Groq báo không gọi tool. Lần chọn lại theo JSON chạy thật và trả `outside_faq`. Bổ sung ví dụ tương đương từ các alias của FAQ vào lời hướng dẫn phân loại. |
+| 4 | “Em chỉ muốn chuẩn bị một file cho lần lưu kế tiếp” và “thì dùng lệnh nào?”. Bot từ chối. | Bot chốt vế đầu lúc 19:33:16.712. Phần cuối tới sau 8 ms, khởi động lượt mới và hủy lượt trước. Groq gọi đúng tiêu đề add từ ngữ cảnh, nhưng tool chỉ thấy phần cuối nên không có kết quả hỗ trợ. |
+| 17 | “Cách t cmic bằng khóa st in st trên windows thế nào?”. Âm thanh từ chối dừng sớm. | TTS bắt đầu phát lúc 19:36:37.865. Sự kiện bắt đầu lượt dựa trên STT làm dừng bot sau 0.868 s. Không có transcript bot hoàn chỉnh. |
+
+Ở phiên nhóm câu mới `0d621d10`, bot từ chối cả ba thao tác ngoài FAQ và
+trả lời đúng về danh sách nhánh. Câu diff mới bị nghe “Cging và Mi hiện tại”
+nên bot hỏi lại. Đạt 4/5. Lỗi mã hóa trong tập tin chuẩn bị làm hỏng ba
+WAV phụ dùng để thử câu chào, cảm ơn và một cách hỏi diff khác. Các WAV
+phụ được tạo lại bằng UTF-8. Bộ 20 WAV gốc và năm WAV của nhóm kiểm chứng
+giữ nguyên.
+
+### Kết quả WebRTC trên cấu hình chốt
+
+VAD 0.60 s, chờ STT thêm 0.55 s, Deepgram Nova-3, GPT-OSS 120B qua Groq
+với 300 token và Piper. Mỗi hàng là một câu đã phát theo thứ tự của bộ gốc,
+từ cùng một lần chạy bốn phiên. Cột bot dùng trích đoạn lời đáp. Client
+đo từ cuối WAV đến âm đầu tiên. Server lấy số của observer.
+
+| Câu | Phiên | STT thực tế | Bot đáp | Client (s) | Server (s) | Kết quả | Tuyến tra FAQ |
+| ---: | --- | --- | --- | ---: | ---: | --- | --- |
+| 1 | `90b6724f` | Thư mục bài tập có sẵn rồi, làm sao bắt đầu một thi tôi mới ngay tại đó? | Trong thư mục dự án, chạy `git init` để tạo kho Git cục bộ. | 2.375 | 0.969 | Đúng | `function` |
+| 2 | `90b6724f` | Người ta đưa MUA sen Nitro giờ lấy một bản sao về kiểu gì? | Chạy `git clone <URL>` để sao chép kho từ địa chỉ được cung cấp. | 3.084 | 1.672 | Đúng | `function` |
+| 3 | `90b6724f` | Em muốn coi fan nào đã say và fan nào chưa được theo dõi thì xem ở đâu? | Chạy `git status` để xem nhánh hiện tại, thay đổi đã đưa vào staging, thay đổi chưa stage và tệp Git chưa theo dõi. | 6.373 | 4.985 | Đúng | `function` |
+| 4 | `90b6724f` | Em chỉ muốn chuẩn bị một file cho lần lưu kế tiếp thì dùng lệnh nào? | Chạy `git add <tệp>` để đưa nội dung hiện tại của tệp vào staging. | 2.676 | 1.297 | Đúng | `function` |
+| 5 | `90b6724f` | Những dòng em vừa sửa nhưng chưa đưa vào xay coi ở đâu? | Chạy `git diff` để so sánh nội dung tệp đã được Git theo dõi trong thư mục làm việc với staging. | 2.390 | 1.000 | Đúng | `function` |
+| 6 | `13f4de88` | Em muốn ra phần đã đưa vào staging trước lúc commit dùng lệnh gì? | Chạy `git diff --staged` để xem khác biệt giữa staging và commit hiện tại. | 2.779 | 1.359 | Đúng | `function` |
+| 7 | `13f4de88` | Có cách nào lưu nội dung trong xe chính thành mệt lời nhắn ngay trên lệnh không? | Chạy `git commit -m "thông điệp"` để lưu nội dung đã stage thành một commit. | 2.472 | 1.062 | Đúng | `function` |
+| 8 | `13f4de88` | Cho em xem lịch sử mỗi commit chỉ một dòng thôi. | Chạy `git log --oneline` để xem lịch sử với mã commit rút gọn và tiêu đề của từng commit trên một dòng. | 2.720 | 1.109 | Đúng | `function` |
+| 9 | `13f4de88` | Em có mã của một qubit cũ muốn thấy nó đã sửa những gì thì sao? | Chạy `git show <mã-commit>` để xem thông tin commit và bản thay đổi mà commit đó ghi lại. | 2.444 | 1.016 | Đúng | `function` |
+| 10 | `13f4de88` | Xem danh sách nhánh trên máy và nhánh mình đang đứng bằng cách nào. | Chạy `git branch` để liệt kê các nhánh cục bộ. Dấu sao đánh dấu nhánh đang được sử dụng, nếu có. | 2.252 | 0.875 | Đúng | `function` |
+| 11 | `6553ba13` | Em muốn mở một nhánh zin mới. Làm thử và sang luôn nhánh đó. | Chạy `git switch -c <tên-nhánh>` để tạo nhánh từ vị trí hiện tại và chuyển sang nhánh vừa tạo. | 2.304 | 0.890 | Đúng | `function` |
+| 12 | `6553ba13` | Nhánh em cần làm đã tồn tại giờ qua nhánh ấy thế nào? | Chạy `git switch <tên-nhánh>` để chuyển sang một nhánh cục bộ có sẵn. | 2.401 | 0.969 | Đúng | `function` |
+| 13 | `6553ba13` | Lệnh nào cho xem đường dẫn lấy và gửi của từng mi mi vậy? | Chạy `git remote -v` để xem tên và địa chỉ remote. Git ghi rõ URL dùng cho thao tác fetch và URL dùng cho push. | 2.604 | 1.047 | Đúng | `function` |
+| 14 | `6553ba13` | Em muốn lấy cặp nhật từ ơi trên về trước nhưng khoan đưa vào nhánh hiện tại. | Chạy `git fetch origin`… Lệnh này chưa tích hợp thay đổi vào nhánh đang làm. | 2.547 | 1.157 | Đúng | `function` |
+| 15 | `6553ba13` | Em đẩy nhánh lên ơi điên lần đầu, muốn đặt luôn nhánh theo dõi thì làm sao? | Chạy `git push -u origin <tên-nhánh>`… `-u` đặt quan hệ theo dõi với nhánh từ xa. | 2.299 | 0.891 | Đúng | `function` |
+| 16 | `37309f4e` | LFS LU tệp lớn trên máy chủ theo cơ chế nào? | Xin lỗi, mình chưa có thông tin này trong tài liệu. | 1.670 | 0.203 | Đúng | `local` |
+| 17 | `37309f4e` | Cách ý commit bằng khóa staging trên windows thế nào? | Xin lỗi, mình chưa có thông tin này trong tài liệu. | 1.675 | 0.234 | Đúng | `local` |
+| 18 | `37309f4e` | Vì sao mười page tương tác không giữ nguyên mã của mình? | Xin lỗi, mình chưa có thông tin này trong tài liệu. | 1.738 | 0.234 | Đúng | `local` |
+| 19 | `37309f4e` | Ngày mai ở Đà Nẵng có mưa không? | Xin lỗi, mình chưa có thông tin này trong tài liệu. | 1.646 | 0.219 | Đúng | `local` |
+| 20 | `37309f4e` | Cho mình công thức nấu canh chua cá. | Xin lỗi, mình chưa có thông tin này trong tài liệu. | 1.605 | 0.172 | Đúng | `local` |
+
+| Chỉ số | Bản `59cec68` | Lần sửa đầu | Cấu hình chốt |
+| --- | ---: | ---: | ---: |
+| Retrieval offline | 20/20 | 20/20 | 20/20 |
+| Giọng nói đúng trong phạm vi | 12/15 | 12/15 | 15/15 |
+| Giọng nói từ chối đúng ngoài phạm vi | 4/5 | 4/5 | 5/5 |
+| Lượt có thông tin bịa | 0/20 | 0/20 | 0/20 |
+| Lượt có âm đáp đầu tiên | 20/20 | 20/20 | 20/20 |
+| Latency client trung bình | 3.459 s | 2.074 s | 2.503 s |
+
+Bốn câu ưu tiên đều đạt. Ở câu 1, STT ghi “thi tôi” nhưng giữ yêu cầu bắt
+đầu một kho ngay trong thư mục sẵn có. Câu 6 có nguyên văn điều kiện
+“đã đưa vào staging” và tool chọn đúng mục `git diff --staged` với điểm
+0.704. Câu 10 có đủ hai vế và bot giải thích dấu sao. Câu 16 nghe “LFS LU”,
+giữ ý về tệp lớn trên máy chủ và bị từ chối. Câu 19 và 20 có log
+`tool=search_knowledge found=False reason=no_candidate route=local`. Đây
+là lượt tra FAQ trong tiến trình bot, trước khi có thể gọi Groq.
+
+Lần cuối có 0 lượt bị ngắt và 0 timeout. Câu 3 chậm nhất ở 6.373 s, trong
+đó observer ghi 4.985 s trên server. Câu 17 có lời từ chối hoàn chỉnh,
+dù thuật ngữ GPG vẫn nhận sai. Latency trung bình giảm 0.956 s so với
+`59cec68` trên cùng 20 WAV. Sai từ ở STT vẫn xảy ra với tên công nghệ và
+thuật ngữ tiếng Anh, và phép đo dùng một giọng tổng hợp qua mạng trong
+một buổi thử.
+
+### Đối chiếu observer trên bản cuối
+
+Chạy `voice-agent latency` với bốn file transcript của các phiên
+`90b6724f`, `13f4de88`, `6553ba13` và `37309f4e`. Cột client và
+server ở bảng trên ghép từng lượt trên cùng phiên. Cả 20 lượt có một cặp
+mốc observer hợp lệ. Client trung bình 2.503 s, p90 2.779 s. Mốc client
+bắt đầu ở cuối WAV, sớm hơn lúc chốt lượt trên server, và kết thúc khi
+trình duyệt nhận audio. Đối chiếu trước/sau khi gắn observer ở mục 5 giữ
+nguyên số đo gốc.
+
+```text
+20 lượt | trung bình 1.068 s | p90 1.359 s
+```
+
+### Nhóm câu kiểm chứng riêng
+
+Phiên `1e80da1c` phát năm WAV đã dùng ở lần phát lại đầu và đạt 5/5.
+Các lượt dưới đây nằm ngoài mẫu số 20 và nằm ngoài bảng tuning.
+
+| Câu mới | STT thực tế | Lời đáp và kết quả | Client (s) |
+| --- | --- | --- | ---: |
+| Đổi tên một nhánh cục bộ | Làm sao đổi tên một nhánh cục bộ? | Từ chối đúng. Tool chọn `outside_faq` dù truy hồi chỉ theo từ khóa tìm được mục liệt kê nhánh. | 2.765 |
+| Xóa nhánh cục bộ | Em muốn xóa một nhánh cục bộ thì làm thế nào? | Từ chối đúng. Tool chọn `outside_faq`. | 4.130 |
+| Hoàn tác commit vừa tạo | Làm thế nào để hoàn tất mic vừa tạo? | Từ chối đúng. STT nghe sai “hoàn tác commit” và lượt tra tại chỗ không tìm được mục hỗ trợ. | 1.609 |
+| Xem diff giữa staging và commit hiện tại | Nào xem chỗ khác nhau giữa staging và mi hiện tại? | Đúng `git diff --staged`. Groq đề xuất diff chưa stage. Tool đối chiếu nguyên văn STT và chọn diff đã stage với điểm 0.367. | 2.975 |
+| Liệt kê nhánh và dấu chỉ nhánh đang dùng | Mẹ em có những nhánh nào và giấu gì chỉ nhánh đang dùng? | Đúng `git branch` và giải thích dấu sao. | 2.730 |
+
+Trong cùng phiên, hai WAV xã giao ngắn “Xin chào bạn!” và “Cảm ơn bạn nhé!”
+bị timeout 25 giây, không có transcript người dùng. Một cách hỏi diff
+bổ sung về “những thay đổi đã chuẩn bị để lưu trong lần commit kế tiếp”
+bị nhận “lần qubit kế tiếp”; tool trả `no_supporting_match` và bot từ chối
+sau 2.162 s. Đây là một lượt từ chối nhầm. Ba lượt bổ sung này nằm ngoài
+hai nhóm đã chấm 20/20 và 5/5.
+
+Phiên xã giao riêng `c80b14e5` nhận “Xin chào mọi người.” và đáp “Xin chào,
+mình là Bạn học Git.” ở 1.567 s. Khi phát “Xin cảm ơn bạn nhé!”, Silero
+nhận tín hiệu bắt đầu và dừng nhưng không có STT đã chốt, nên clip này
+vẫn timeout. Test hồi quy xác nhận bản văn “Cảm ơn bạn nhé!” đi qua tuyến
+xã giao và nhận lời đáp phù hợp khi STT cung cấp đủ câu.
+
+Hai biến thể cảm ơn dùng Piper trong phiên `16a86683` và bản âm thanh
+Microsoft Edge TTS trong phiên `68f70910` cũng không chốt được transcript.
+Hạn chế này xuất hiện ở đầu vào giọng nói. Lời chào khi kết nối và lượt
+chào ở phiên xã giao đã phát được.
