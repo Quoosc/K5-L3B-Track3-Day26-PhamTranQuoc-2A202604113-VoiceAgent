@@ -247,5 +247,8 @@ xã giao và nhận lời đáp phù hợp khi STT cung cấp đủ câu.
 
 Hai biến thể cảm ơn dùng Piper trong phiên `16a86683` và bản âm thanh
 Microsoft Edge TTS trong phiên `68f70910` cũng không chốt được transcript.
-Hạn chế này xuất hiện ở đầu vào giọng nói. Lời chào khi kết nối và lượt
-chào ở phiên xã giao đã phát được.
+Gửi ba WAV cảm ơn từ hai nguồn giọng trực tiếp cho Nova-3 batch đều nhận
+“Cảm ơn bạn nhé.”. Cùng audio qua WebRTC không có transcript đã chốt.
+Ca đối chiếu xác nhận câu nói có thể nhận dạng, nhưng chưa tách được ảnh
+hưởng của transport và STT streaming. Lời chào khi kết nối và lượt chào
+ở phiên xã giao đã phát được.
