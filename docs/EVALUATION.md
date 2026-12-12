@@ -285,6 +285,6 @@ Với câu đối chứng “Lệnh git diff staged em biết rồi. Giờ muố
 
 Qwen2.5 3B dùng llama.cpp trên máy Windows với cùng Deepgram và Piper. Ở bộ chính, 9/20 lượt có âm đáp trong giới hạn 25 giây, trung bình 2.571 s trên 9 lượt đó. 11/20 lượt vượt thời gian chờ. Kết quả này chỉ mô tả cấu hình và máy đã chạy.
 
-Chạy lại phần xác minh FAQ trên transcript đã lưu của mục 6, cung cấp đúng nhãn chủ đề để kiểm tra riêng bước này. Kết quả khớp lời đáp đã ghi ở 20/20 câu chính và 5/5 câu holdout. Đây là phép thử offline có sẵn nhãn, không đo lại STT, quyết định chọn chủ đề của LLM, TTS hay WebRTC. Codex thực hiện các lượt phát lại và đối chiếu số liệu trong mục này.
+Chạy lại phần xác minh FAQ trên transcript đã lưu của mục 6, cung cấp đúng nhãn chủ đề để kiểm tra riêng bước này. Kết quả khớp lời đáp đã ghi ở 20/20 câu chính và 5/5 câu holdout. Đây là phép thử offline có sẵn nhãn, không đo lại STT, quyết định chọn chủ đề của LLM, TTS hay WebRTC. Các lượt phát lại và đối chiếu số liệu được thực hiện trực tiếp từ log và transcript của phiên thử.
 
 **Phương án GPT-OSS 20B.** Có âm đáp ở 20/20 lượt bộ chính, trung bình 2.083 s trên các lượt có âm. Phiên phụ `8d11f13a` trả lời được câu cảm ơn, câu hỏi về thay đổi đã chuẩn bị và câu chuyển sang nhánh có sẵn. Câu holdout 24 được STT ghi thành “CGing và Mi hiện tại”, dẫn tới từ chối nhầm.
