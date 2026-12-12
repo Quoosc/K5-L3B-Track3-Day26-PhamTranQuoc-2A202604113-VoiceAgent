@@ -1,0 +1,7 @@
+[
+  {"question": "Làm sao đổi tên một nhánh cục bộ?", "expect": null},
+  {"question": "Em muốn xóa một nhánh cục bộ thì làm thế nào?", "expect": null},
+  {"question": "Làm thế nào để hoàn tác commit vừa tạo?", "expect": null},
+  {"question": "Cách nào xem chỗ khác nhau giữa staging và commit hiện tại?", "expect": "Xem khác biệt đã stage trước khi lưu?"},
+  {"question": "Máy em có những nhánh nào và dấu gì chỉ nhánh đang dùng?", "expect": "Liệt kê các nhánh cục bộ?"}
+]

@@ -43,6 +43,7 @@ def build_stt(cfg: AgentConfig):
                     model=model,
                     language=_language(cfg.language),
                     keyterm=list(cfg.stt_keyterms) or None,
+                    endpointing=False,
                 )
             ),
         )

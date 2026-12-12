@@ -6,7 +6,10 @@ bảng, danh sách dài; câu ngắn; số đọc được.
 
 from __future__ import annotations
 
+import re
+
 from .config import AgentConfig
+from .knowledge import normalize
 
 LANGUAGE_NAMES = {"vi": "tiếng Việt", "en": "English"}
 
@@ -15,10 +18,27 @@ NOT_FOUND_REPLY = {
     "en": "Sorry, I don't have that information in my documents.",
 }
 
+CLARIFY_REPLY = {
+    "vi": "Bạn muốn thực hiện thao tác nào? Bạn nói rõ thêm giúp mình nhé.",
+    "en": "Which operation would you like to perform?",
+}
+
+
+def social_reply(cfg: AgentConfig, question: str) -> str | None:
+    normalized = normalize(question)
+    tail = r"(?: nhe| nha| a| ban oi)?"
+    vi = cfg.language == "vi"
+    if re.fullmatch(r"(?:(?:xin )?chao(?: ban| moi nguoi)?|hello|hi|alo)" + tail, normalized):
+        return f"Xin chào, mình là {cfg.agent_name}." if vi else f"Hi, I'm {cfg.agent_name}."
+    if re.fullmatch(r"(?:(?:xin )?cam on(?: ban)?|thank you|thanks)" + tail, normalized):
+        return "Không có gì, bạn cứ hỏi thêm nhé." if vi else "You're welcome."
+    if re.fullmatch(r"(?:tam biet(?: ban)?|bye|goodbye)" + tail, normalized):
+        return "Chào bạn và hẹn gặp lại." if vi else "Goodbye!"
+    return None
+
 
 def build_system_prompt(cfg: AgentConfig) -> str:
     language = LANGUAGE_NAMES.get(cfg.language, cfg.language)
-    not_found = NOT_FOUND_REPLY.get(cfg.language, NOT_FOUND_REPLY["en"])
     persona = f"\n{cfg.persona}" if cfg.persona else ""
     return f"""Bạn là {cfg.agent_name}, một voice agent hỏi đáp.{persona}
 
@@ -26,10 +46,11 @@ Quy tắc trả lời:
 1. Luôn trả lời bằng {language}.
 2. Câu trả lời sẽ được chuyển thành giọng nói: không dùng markdown, emoji, ký hiệu đặc biệt,
    bảng hay gạch đầu dòng. Đọc tên lệnh bằng văn bản thường. Tối đa 2 câu ngắn.
-3. Với mọi câu hỏi về kiến thức, PHẢI gọi tool search_knowledge trước khi trả lời và chỉ dùng
-   mục liên quan nhất trong kết quả. Giữ nguyên thao tác và điều kiện nêu trong mục đã chọn.
-   Chỉ nêu thao tác được hỏi. Không thêm bước tiếp theo, ví dụ hay tùy chọn ngoài mục đó.
-4. Nếu tool trả về found=false hoặc mục tìm thấy không chứa thông tin được hỏi,
-   nói: "{not_found}" rồi gợi ý người dùng hỏi chủ đề khác.
-5. Câu chào hỏi, cảm ơn, tạm biệt thì trả lời tự nhiên, không cần gọi tool.
-6. Nếu không nghe rõ hoặc câu hỏi mơ hồ, hỏi lại một câu ngắn để làm rõ."""
+3. Với yêu cầu nội dung, chỉ xuất một lần gọi search_knowledge. Không tự viết câu trả lời,
+   kể cả lời từ chối. Chọn mục mô tả đúng thao tác được hỏi.
+   So khớp ý nghĩa cả câu và các điều kiện như thay đổi đã stage hay chưa stage.
+   Không chuyển câu hỏi sang tiếng khác. Không tìm hướng dẫn cho một thao tác khác.
+4. Chọn outside_faq khi thao tác hoặc thông tin không có trong danh sách. Mục trùng chủ đề
+   nhưng khác thao tác cũng nằm ngoài FAQ. Khi giọng nói có từ sai, xét phần yêu cầu còn rõ.
+   Chọn unclear chỉ khi chưa nhận ra yêu cầu hoặc còn nhiều cách hiểu về thao tác.
+   Tool chịu trách nhiệm phát nội dung FAQ, lời từ chối hoặc câu hỏi làm rõ."""

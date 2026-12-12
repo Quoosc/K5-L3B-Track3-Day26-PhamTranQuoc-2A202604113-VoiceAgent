@@ -15,7 +15,7 @@ import uuid
 
 from loguru import logger
 from pipecat.adapters.llm.schemas.tools_schema import ToolsSchema
-from pipecat.frames.frames import LLMRunFrame, TTSSpeakFrame
+from pipecat.frames.frames import TTSSpeakFrame
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker
 from pipecat.processors.aggregators.llm_context import LLMContext
@@ -27,12 +27,17 @@ from pipecat.runner.types import RunnerArguments
 from pipecat.runner.utils import create_transport
 from pipecat.transports.base_transport import BaseTransport, TransportParams
 from pipecat.turns.user_mute.always_user_mute_strategy import AlwaysUserMuteStrategy
+from pipecat.turns.user_stop.speech_timeout_user_turn_stop_strategy import (
+    SpeechTimeoutUserTurnStopStrategy,
+)
+from pipecat.turns.user_turn_strategies import UserTurnStrategies
 from pipecat.workers.runner import WorkerRunner
 
 from .config import AgentConfig, load_config
+from .grounding import GroundedSpeechProcessor, GroundedTurnProcessor
 from .knowledge import KnowledgeBase
 from .latency import TurnLatencyObserver
-from .prompts import build_system_prompt
+from .prompts import build_system_prompt, social_reply
 from .services import build_llm, build_stt, build_tts, build_vad
 from .tools import SEARCH_KNOWLEDGE, knowledge_tool_schema, make_knowledge_handler
 from .transcript import TranscriptLogger
@@ -47,13 +52,19 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments, cfg: A
     stt = build_stt(cfg)
     llm = build_llm(cfg, build_system_prompt(cfg))
     tts = build_tts(cfg)
-    llm.register_function(SEARCH_KNOWLEDGE, make_knowledge_handler(kb, cfg))
+    llm.register_function(SEARCH_KNOWLEDGE, make_knowledge_handler(kb, cfg, voice=True))
 
-    context = LLMContext(tools=ToolsSchema(standard_tools=[knowledge_tool_schema()]))
+    context = LLMContext(tools=ToolsSchema(standard_tools=[knowledge_tool_schema(kb)]))
+    turn_strategies = None
+    if cfg.stt_provider == "deepgram":
+        turn_strategies = UserTurnStrategies(
+            stop=[SpeechTimeoutUserTurnStopStrategy(user_speech_timeout=0.35)]
+        )
     user_aggregator, assistant_aggregator = LLMContextAggregatorPair(
         context,
         user_params=LLMUserAggregatorParams(
             vad_analyzer=build_vad(cfg),
+            user_turn_strategies=turn_strategies,
             # Không cho chen ngang: tắt mic phía agent trong lúc bot đang nói.
             user_mute_strategies=[] if cfg.allow_interruptions else [AlwaysUserMuteStrategy()],
         ),
@@ -64,7 +75,9 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments, cfg: A
             transport.input(),
             stt,
             user_aggregator,
+            GroundedTurnProcessor(kb, cfg, llm),
             llm,
+            GroundedSpeechProcessor(),
             tts,
             transport.output(),
             assistant_aggregator,
@@ -90,13 +103,9 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments, cfg: A
 
     @worker.rtvi.event_handler("on_client_ready")
     async def on_client_ready(rtvi):
-        if cfg.greeting:
-            await worker.queue_frames([TTSSpeakFrame(cfg.greeting)])
-        else:
-            context.add_message(
-                {"role": "developer", "content": "Hãy chào và giới thiệu bản thân trong một câu."}
-            )
-            await worker.queue_frames([LLMRunFrame()])
+        greeting = cfg.greeting or social_reply(cfg, "xin chào")
+        if greeting:
+            await worker.queue_frames([TTSSpeakFrame(greeting)])
 
     @transport.event_handler("on_client_connected")
     async def on_client_connected(transport, client):

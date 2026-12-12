@@ -50,6 +50,7 @@ def test_service_factory(base_env, overrides, stt_cls, llm_cls, tts_cls):
     assert type(stt).__name__ == stt_cls
     if stt_cls == "DeepgramSTTService":
         assert stt._settings.keyterm == ["Git", "commit", "remote"]
+        assert stt._settings.endpointing is False
     assert type(build_llm(cfg, build_system_prompt(cfg))).__name__ == llm_cls
     assert type(build_tts(cfg)).__name__ == tts_cls
     assert build_vad(cfg) is not None

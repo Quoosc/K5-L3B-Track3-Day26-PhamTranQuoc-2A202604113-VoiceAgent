@@ -6,14 +6,26 @@ cho Pipecat (``knowledge_tool_schema`` + ``make_knowledge_handler``) chỉ là l
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from loguru import logger
 
 from .config import AgentConfig
 from .knowledge import KnowledgeBase
+from .prompts import CLARIFY_REPLY, NOT_FOUND_REPLY
 
 SEARCH_KNOWLEDGE = "search_knowledge"
+OUTSIDE_FAQ = "outside_faq"
+UNCLEAR = "unclear"
+
+
+def voice_topic_schema(kb: KnowledgeBase) -> dict[str, Any]:
+    return {
+        "type": "string",
+        "enum": [entry.question for entry in kb.entries] + [OUTSIDE_FAQ, UNCLEAR],
+        "description": "Tiêu đề FAQ hỗ trợ đúng thao tác và điều kiện của câu hỏi.",
+    }
 
 
 def search_knowledge(kb: KnowledgeBase, cfg: AgentConfig, query: str) -> dict[str, Any]:
@@ -29,8 +41,19 @@ def search_knowledge(kb: KnowledgeBase, cfg: AgentConfig, query: str) -> dict[st
     }
 
 
-def knowledge_tool_schema():
+def knowledge_tool_schema(kb: KnowledgeBase | None = None):
     from pipecat.adapters.llm.schemas.function_schema import FunctionSchema
+
+    if kb is not None:
+        return FunctionSchema(
+            name=SEARCH_KNOWLEDGE,
+            description=(
+                "Kiểm tra nguyên văn lượt vừa nói trong FAQ. "
+                "Chọn mục đúng toàn bộ thao tác hoặc chọn outside_faq / unclear."
+            ),
+            properties={"topic": voice_topic_schema(kb)},
+            required=["topic"],
+        )
 
     return FunctionSchema(
         name=SEARCH_KNOWLEDGE,
@@ -48,17 +71,77 @@ def knowledge_tool_schema():
     )
 
 
-def make_knowledge_handler(kb: KnowledgeBase, cfg: AgentConfig):
+def resolve_voice_lookup(kb: KnowledgeBase, cfg: AgentConfig, question: str, topic: str):
+    """Xác minh lựa chọn theo chính văn bản STT, giữ quyền từ chối ở bước chọn chủ đề."""
+    if topic in (OUTSIDE_FAQ, UNCLEAR):
+        return {"found": False, "reason": topic, "results": []}
+
+    selected = next((entry for entry in kb.entries if entry.question == topic), None)
+    if selected is None:
+        return {"found": False, "reason": "invalid_topic", "results": []}
+
+    hits = kb.search(question, top_k=len(kb), min_score=cfg.kb_min_score)
+    hit = next((hit for hit in hits if hit.entry.question == topic), None)
+    if hits and hits[0] != hit:
+        selected_command = re.search(r"`(git [a-z-]+)\b", selected.answer)
+        best_command = re.search(r"`(git [a-z-]+)\b", hits[0].entry.answer)
+        if selected_command and best_command and selected_command[1] == best_command[1]:
+            return {
+                "found": True,
+                "reason": "same_command_transcript",
+                "results": [hits[0].as_dict()],
+            }
+    if hit is None:
+        return {"found": False, "reason": "no_supporting_match", "results": []}
+    return {"found": True, "results": [hit.as_dict()]}
+
+
+def log_voice_lookup(result: dict[str, Any], *, route: str) -> None:
+    best = next(iter(result["results"]), {})
+    logger.info(
+        "tool={} found={} top_heading={!r} top_score={} reason={} route={}",
+        SEARCH_KNOWLEDGE,
+        result["found"],
+        best.get("question"),
+        best.get("score"),
+        result.get("reason"),
+        route,
+    )
+
+
+def voice_reply(cfg: AgentConfig, result: dict[str, Any]) -> str:
+    if result["found"]:
+        return result["results"][0]["answer"].replace("`", "")
+    replies = CLARIFY_REPLY if result["reason"] == UNCLEAR else NOT_FOUND_REPLY
+    return replies.get(cfg.language, replies["en"])
+
+
+def make_knowledge_handler(kb: KnowledgeBase, cfg: AgentConfig, *, voice: bool = False):
     async def handler(params) -> None:
-        query = str(params.arguments.get("query", ""))
-        result = search_knowledge(kb, cfg, query)
-        logger.info(
-            "tool={} found={} top_heading={!r} top_score={}",
-            SEARCH_KNOWLEDGE,
-            result["found"],
-            result["results"][0]["question"] if result["results"] else None,
-            result["results"][0]["score"] if result["results"] else None,
-        )
-        await params.result_callback(result)
+        if voice:
+            messages = params.context.get_messages()
+            question = next(
+                (
+                    msg["content"]
+                    for msg in reversed(messages)
+                    if isinstance(msg, dict)
+                    and msg.get("role") == "user"
+                    and isinstance(msg.get("content"), str)
+                ),
+                "",
+            )
+            result = resolve_voice_lookup(kb, cfg, question, params.arguments.get("topic", ""))
+        else:
+            result = search_knowledge(kb, cfg, str(params.arguments.get("query", "")))
+
+        log_voice_lookup(result, route="function")
+        if not voice:
+            await params.result_callback(result)
+            return
+
+        from pipecat.frames.frames import FunctionCallResultProperties, TTSSpeakFrame
+
+        await params.result_callback(result, properties=FunctionCallResultProperties(run_llm=False))
+        await params.llm.push_frame(TTSSpeakFrame(voice_reply(cfg, result)))
 
     return handler
